@@ -17,7 +17,8 @@ MyWhoosh and MyWhoosh HD as separate programs, each for a 64-bit Gaming bottle.
    **MyWhoosh** or **MyWhoosh HD**.
 
 The installer downloads the game from the Microsoft Store, installs the
-Bluetooth shim into the bottle (not the game's files), and registers Bottles'
+Microsoft Visual C++ 2015–2022 x64 runtime and Bluetooth shim into the bottle
+(not the game's files), and registers Bottles'
 pre- and post-launch scripts to start and stop the BlueZ helper. Install each
 edition in its own bottle. The updater runs automatically before each launch;
 set `MYWHOOSH_AUTO_UPDATE=0` in that program's environment to disable it.
