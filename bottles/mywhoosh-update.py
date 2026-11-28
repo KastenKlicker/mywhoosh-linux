@@ -9,12 +9,12 @@ prefix or drive_c holding one.  The edition, and so the Store product, is read
 from the installed AppxManifest.xml -- nothing here names a game version, so a
 new release needs no change to this file.
 
-The game refuses to start once the Store has a newer build, and a Lutris
+The game refuses to start once the Store has a newer build, and a Bottles
 install has no Store to update it: the installer downloads the package once.
 `mywhoosh-ble.sh start` runs this before every launch; a container entrypoint
-can run it the same way.  The installers run it too, with --install, for the
-first download: the same Store lookup, digest check, swap and progress window,
-into a game directory that is still empty.
+can run it the same way. The Bottles installers run it too, with --install,
+for the first download: the same Store lookup, digest check, swap and progress
+window, into a game directory that is still empty.
 
 Exit status: 0 up to date or updated, 1 failed (the installed game is left
 exactly as it was; with --install, nothing is installed), 2 usage, 10 with
@@ -74,7 +74,7 @@ EDITIONS = {
 # names: a copy the user keeps beside the game (MyWhoosh.bak) is not the game.
 GAME_DIRS = ("MyWhoosh", "MyWhooshHD")
 ARCH = "x64"
-# The installer renames the game binary (lutris/mywhoosh.yml, `move:`), and so
+# The installer renames the game binary (the Bottles installer), and so
 # does this.  Paths inside the package, which is extracted flat.
 EXE_FROM = "MyWhoosh/Binaries/Win64/MyWhoosh.exe"
 EXE_TO = "MyWhoosh/Binaries/Win64/MyWhoosh-Win64-Shipping.exe"
@@ -102,10 +102,8 @@ def log(fmt, *a):
 
 
 # ------------------------------------------------------------- what users see
-# Lutris 0.5 runs a waited pre-launch command on its GTK main thread and keeps
-# its output for its own debug log: during a download its window is frozen and
-# nothing printed here reaches the screen.  So the updater shows its own -- a
-# zenity progress window when there is one, and notifications regardless.
+# Bottles runs the waited pre-launch command separately from its UI, so the
+# updater can show its own zenity progress window and notifications.
 class Ui:
     def __init__(self, enabled, title):
         self.title = title
@@ -406,8 +404,7 @@ def update(game, ui, source, check_only, install=None, download_dir=None):
         raise Failed("the Store gave no SHA-256 for the package; not installing it unchecked")
 
     target = vstr(want["version"])
-    # The installer shows the same window as an update at launch: Lutris'
-    # own install window has no progress for a step it only runs.
+    # Show the same progress window for first install and later updates.
     if have is None:
         ui.open_progress("Installing %s %s..." % (title, target))
     else:
@@ -418,7 +415,7 @@ def update(game, ui, source, check_only, install=None, download_dir=None):
     stage = stage_of(game)
     stage.mkdir(exist_ok=True)
     # A download directory of the caller's outlives the swap, which removes
-    # the stage: lutris/debug.sh keeps the package there between installs.
+    # the stage.
     keep = pathlib.Path(download_dir).resolve() if download_dir else stage
     keep.mkdir(parents=True, exist_ok=True)
     package = keep / ("%s_%s_%s.msix" % (name, target, ARCH))

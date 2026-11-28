@@ -1,0 +1,11 @@
+mywhoosh:
+  Arch: win64
+  Name: MyWhoosh
+  Description: MyWhoosh with Bluetooth sensor support.
+  Category: Games
+
+mywhoosh-hd:
+  Arch: win64
+  Name: MyWhoosh HD
+  Description: MyWhoosh HD with Bluetooth sensor support.
+  Category: Games

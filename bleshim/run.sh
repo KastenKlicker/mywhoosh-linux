@@ -12,16 +12,16 @@
 #     see, which is exactly why this script starts it rather than reminding you.
 #   * MYWHOOSH_SHIM_LOG, so the shim, the export shim and the helper all end up
 #     in one file per run instead of in a window that has scrolled away.
-#   * Lutris' own Wine.  Nothing here needs a particular build -- there is no
+#   * Bottles' own Wine. Nothing here needs a particular build -- there is no
 #     native code and nothing preloaded -- but the game is happiest under one.
 set -e
 cd "$(dirname "$0")"
 
-export WINEPREFIX="${WINEPREFIX:-$HOME/Games/mywhoosh}"
+export WINEPREFIX="${WINEPREFIX:-$HOME/.local/share/bottles/bottles/mywhoosh}"
 GAME="${GAME:-$WINEPREFIX/drive_c/MyWhoosh/MyWhoosh.exe}"
-# Lutris' own Wine, since that is what created the prefix; any Wine that runs
+# Bottles' own Wine, since that is what created the prefix; any Wine that runs
 # the game will do.
-WINE="${WINE:-$(ls -d "$HOME"/.local/share/lutris/runners/wine/*/bin/wine 2>/dev/null | tail -1)}"
+WINE="${WINE:-$(ls -d "$HOME"/.local/share/bottles/runners/wine/*/bin/wine "$HOME"/.var/app/com.usebottles.bottles/data/bottles/runners/wine/*/bin/wine 2>/dev/null | tail -1)}"
 [ -x "$WINE" ] || WINE=wine
 
 LOG="${MYWHOOSH_SHIM_LOG:-/tmp/bleshim-$(date +%H%M%S).log}"

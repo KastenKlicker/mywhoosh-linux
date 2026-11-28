@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# The Linux half of the Bluetooth stack, as Lutris drives it.
+# The Linux half of the Bluetooth stack, as Bottles drives it.
 #
 #   mywhoosh-ble.sh check     once, at the end of the install
-#   mywhoosh-ble.sh start     Lutris' pre-launch script: updates the game,
+#   mywhoosh-ble.sh start     Bottles' pre-launch script: updates the game,
 #                             then starts the helper
-#   mywhoosh-ble.sh stop      Lutris' post-exit script
+#   mywhoosh-ble.sh stop      Bottles' after-exit script
 #
-# The installer copies this next to blehelper.py inside the game directory and
-# points the game's prelaunch_command/postexit_command at it, so a user starts
-# MyWhoosh from Lutris and the helper comes and goes with it.  Without the
-# helper running the game's Bluetooth simply reads as off -- there is no error
+# The installer copies this with blehelper.py into the prefix and registers it
+# as the program's pre-launch and after-exit scripts, so the helper comes and
+# goes with the game. Without the helper, the game's Bluetooth simply reads as
+# off -- there is no error
 # on screen -- which is why `start` says so out loud instead of failing quietly.
 #
 # Nothing here ever exits non-zero: a problem with Bluetooth must not stop the
@@ -29,13 +29,16 @@ ADAPTER="${MYWHOOSH_BLE_ADAPTER:-auto}"
 # because that is how mono inside the prefix reads it.
 SHIM_DLLS="Windows.dll System.Runtime.WindowsRuntime.dll MyWhooshShim.dll"
 MONO_DIR="Z:$DIR"
-# Where v0.1.0 copied them instead.  Only a prefix with wine-mono installed in
-# it ever probed that directory, so an install from then works only if that
-# tree is real -- which is what shim_reachable asks.
-MONO_TREE="$(dirname "$DIR")/drive_c/windows/mono/mono-2.0/lib"
+# Where older installs copied them instead. Only a prefix with wine-mono
+# installed in it ever probed that directory.
+case "$DIR" in
+    */drive_c/MyWhooshSupport) PREFIX="${DIR%/drive_c/MyWhooshSupport}" ;;
+    *) PREFIX="$(dirname "$DIR")" ;;
+esac
+MONO_TREE="$PREFIX/drive_c/windows/mono/mono-2.0/lib"
 
 # ------------------------------------------------------------ the Flatpak case
-# Lutris is very often a Flatpak, and its sandbox is no place to reach Bluetooth
+# Bottles is commonly installed as a Flatpak, and its sandbox cannot reach Bluetooth
 # from: the Flathub manifest grants no --socket=system-bus and no
 # --system-talk-name=org.bluez, so BlueZ is not merely unauthorised, it is
 # absent.  Two other things it does grant make this a detour rather than a wall:
@@ -60,8 +63,8 @@ if [ "$IN_FLATPAK" = 1 ] && command -v flatpak-spawn >/dev/null 2>&1; then
     HOST_BG="flatpak-spawn --host --watch-bus"
 fi
 
-# Lutris hands its pre-launch script the game's own environment, which carries
-# the Lutris runtime's LD_LIBRARY_PATH.  The system python3 loading dbus and gi
+# The pre-launch script may inherit the game's runtime environment, which can
+# carry an LD_LIBRARY_PATH. The system python3 loading dbus and gi
 # against those libraries is a segfault or an ImportError, depending on the
 # distribution.  The helper is a Linux program and wants a Linux environment.
 clean_env() {
@@ -89,12 +92,12 @@ deps_report() {
 
     if [ "$IN_FLATPAK" = 1 ]; then
         if [ -n "$HOST" ]; then
-            say "ok    Flatpak Lutris -- the helper runs on the host, via flatpak-spawn"
+            say "ok    Flatpak Bottles -- the helper runs on the host, via flatpak-spawn"
         else
             say "MISSING flatpak-spawn inside this Flatpak"
             say "      the sandbox cannot reach BlueZ itself, and without"
             say "      flatpak-spawn there is no way out to the host that can."
-            say "      A distro package of Lutris has no such problem."
+            say "      Grant Bottles access to org.freedesktop.Flatpak, or use Bottles outside Flatpak."
             ok=1
         fi
     fi
@@ -113,8 +116,7 @@ deps_report() {
         say "ok    python dbus + PyGObject"
     else
         say "MISSING python modules:$missing"
-        # Nearly always already there, since a distro package of Lutris depends
-        # on both.  Worth naming anyway: a Flatpak Lutris pulls in neither, and
+        # A Flatpak Bottles install pulls in neither, and
         # the host it spawns the helper on may have neither either.
         say "      Debian/Ubuntu:  sudo apt install python3-dbus python3-gi"
         say "      Fedora:         sudo dnf install python3-dbus python3-gobject"
@@ -134,7 +136,7 @@ deps_report() {
     else
         say "WARN  $(tail -n 1 "$err")"
         say "      check with:  bluetoothctl list  /  bluetoothctl power on"
-        say "      another adapter: set MYWHOOSH_BLE_ADAPTER in Lutris' environment variables"
+        say "      another adapter: set MYWHOOSH_BLE_ADAPTER in the Bottles program environment"
         ok=1
     fi
     rm -f "$err"
@@ -157,12 +159,14 @@ deps_report() {
 # game's own environment: either MONO_PATH names this directory, or this is an
 # install from before MONO_PATH whose prefix really has wine-mono in it.
 shim_reachable() {
-    case ";${MONO_PATH:-};" in *";$MONO_DIR;"*) return 0 ;; esac
+    case ";${MONO_PATH:-};" in
+        *";$MONO_DIR;"*|*";../MyWhooshSupport;"*) return 0 ;;
+    esac
     [ -f "$MONO_TREE/mono/4.5/mscorlib.dll" ] && [ -f "$MONO_TREE/Windows.dll" ]
 }
 
 # The game refuses to start once the Store has a newer build, and nothing else
-# in a Lutris install can update it.  The updater checks in a fraction of a
+# in a Bottles install can update it. The updater checks in a fraction of a
 # second, shows its own progress when there is something to download, and
 # leaves the installed game whole whatever happens -- so whatever it returns,
 # the launch goes on.  It finds the game (MyWhoosh or MyWhooshHD) itself.
@@ -190,8 +194,7 @@ notify() {
 case "${1:-}" in
 check)
     clean_env
-    # Into the log as well: Lutris shows an install step's output to nobody
-    # once the install has finished, and this is where a user looks afterwards.
+    # Into the log as well, so the install-time report remains available later.
     exec > >(tee -a "$LOG") 2>&1
     say "checking the Bluetooth setup"
     for dll in $SHIM_DLLS; do
@@ -205,7 +208,7 @@ check)
     [ -f "$HELPER" ] || say "MISSING $HELPER"
 
     if deps_report; then
-        say "ready -- start MyWhoosh from Lutris and pair your trainer in the game"
+        say "ready -- start MyWhoosh from Bottles and pair your trainer in the game"
     else
         say "the game will run, but it will report Bluetooth as off until the above is fixed"
     fi
@@ -214,9 +217,8 @@ check)
 
 start)
     clean_env
-    # Lutris starts this in the game's directory, which an update replaces:
-    # left there, every command after it would run in a deleted directory,
-    # and flatpak-spawn hands that cwd on to the host.
+    # Bottles starts this in the game's directory, which an update replaces:
+    # left there, every command after it would run in a deleted directory.
     cd "$DIR" || cd /
     # Rotate before starting, but only if we are the ones starting: a helper
     # already running holds the old file open, and renaming it underneath would
@@ -236,7 +238,7 @@ start)
     # Not a Bluetooth problem but a fatal one: without the shim the game dies
     # at its first Bluetooth call, with a TypeLoadException naming `Windows`.
     if ! shim_reachable; then
-        notify "mono will not find the Bluetooth shim -- add MONO_PATH=$MONO_DIR to this game's environment variables in Lutris, or reinstall"
+        notify "mono may not find the Bluetooth shim -- set MONO_PATH=$MONO_DIR in this Bottles program, or reinstall"
     fi
 
     if [ ! -f "$HELPER" ]; then

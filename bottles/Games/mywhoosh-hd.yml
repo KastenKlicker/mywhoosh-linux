@@ -1,0 +1,46 @@
+Name: mywhoosh-hd
+Description: MyWhoosh HD from the Microsoft Store, with Bluetooth sensor support.
+Arch: win64
+
+Parameters:
+  dxvk: true
+  vkd3d: true
+  sync: fsync
+
+Executable:
+  name: MyWhoosh HD
+  file: MyWhoosh.exe
+  path: MyWhooshHD/MyWhoosh.exe
+  dxvk: true
+  vkd3d: true
+  environment:
+    MONO_PATH: ../MyWhooshSupport
+    MYWHOOSH_SHIM_LOG: ../MyWhooshSupport/session.log
+    WINEDLLOVERRIDES: d3d12=n,b;d3d12core=n,b
+  pre_script: "%BOTTLE_PATH%/drive_c/MyWhooshSupport/mywhoosh-ble.sh"
+  pre_script_args: start
+  post_script: "%BOTTLE_PATH%/drive_c/MyWhooshSupport/mywhoosh-ble.sh"
+  post_script_args: stop
+
+Steps:
+  - action: run_script
+    script: |
+      set -eu
+      shim_release=v0.2.0
+      support="!bottle_drive/MyWhooshSupport"
+      cache="$HOME/.cache/mywhoosh"
+      archive="$cache/mywhoosh-bleshim-$shim_release.tar.gz"
+      vkd3d="$cache/vkd3d-proton-3.0.1.tar.zst"
+      mkdir -p "$support" "$cache" "$cache/vkd3d"
+      curl -fL "https://github.com/Dj0ulo/mywhoosh-linux/releases/download/$shim_release/mywhoosh-bleshim-$shim_release.tar.gz" -o "$archive"
+      tar -xzf "$archive" --strip-components=1 -C "$support"
+      curl -fL "https://github.com/HansKristian-Work/vkd3d-proton/releases/download/v3.0.1/vkd3d-proton-3.0.1.tar.zst" -o "$vkd3d"
+      tar --zstd -xf "$vkd3d" -C "$cache/vkd3d" --strip-components=1
+      cp --remove-destination "$cache/vkd3d/x64/d3d12.dll" "$cache/vkd3d/x64/d3d12core.dll" "!bottle_drive/windows/system32/"
+      chmod +x "$support/blehelper.py" "$support/mywhoosh-ble.sh" "$support/mywhoosh-update.py"
+      python3 -I "$support/mywhoosh-update.py" --install 9nvdcph3xdz2 --download-dir "$cache" "!bottle_drive/MyWhooshHD"
+      "$support/mywhoosh-ble.sh" check
+
+Checks:
+  files:
+    - MyWhooshHD/MyWhoosh.exe
