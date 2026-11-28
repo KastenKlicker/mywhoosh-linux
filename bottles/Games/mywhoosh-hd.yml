@@ -29,7 +29,7 @@ Steps:
   - action: run_script
     script: |
       set -eu
-      shim_release=v0.3.0
+      shim_release=v0.2.0
       support="!bottle_drive/MyWhooshSupport"
       cache="$HOME/.cache/mywhoosh"
       archive="$cache/mywhoosh-bleshim-$shim_release.tar.gz"
@@ -42,7 +42,9 @@ Steps:
       cp --remove-destination "$cache/vkd3d/x64/d3d12.dll" "$cache/vkd3d/x64/d3d12core.dll" "!bottle_drive/windows/system32/"
       chmod +x "$support/blehelper.py" "$support/mywhoosh-ble.sh" "$support/mywhoosh-update.py"
       python3 -I "$support/mywhoosh-update.py" --install 9nvdcph3xdz2 --download-dir "$cache" "!bottle_drive/MyWhooshHD"
-      "$support/mywhoosh-ble.sh" install
+      shim_dir="!bottle_drive/MyWhooshHD/MyWhoosh/Binaries/MyWhooshSupport"
+      mkdir -p "$shim_dir"
+      cp -f "$support/Windows.dll" "$support/System.Runtime.WindowsRuntime.dll" "$support/MyWhooshShim.dll" "$shim_dir/"
       "$support/mywhoosh-ble.sh" check
 
 Checks:
