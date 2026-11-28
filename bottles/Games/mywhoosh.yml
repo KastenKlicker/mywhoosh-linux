@@ -2,6 +2,9 @@ Name: mywhoosh
 Description: MyWhoosh from the Microsoft Store, with Bluetooth sensor support.
 Arch: win64
 
+Dependencies:
+  - vcredist2022
+
 Parameters:
   dxvk: true
   sync: fsync
