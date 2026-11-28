@@ -13,7 +13,8 @@ runs it under Wine and, harder, connects real fitness sensors to it — the game
 | `winmd/` | The declaration-only stubs the game needs to start at all — and the "Bluetooth off" state to fall back to |
 | `tools/` | Small programs that read the game's own bytecode; every decision here comes from them |
 | `bottles/` | The Bottles installers, the script that runs the helper beside the game, and the game updater |
-| `dist.sh` | Builds the release archive the installers download, and publishes it |
+| `.github/workflows/` | GitHub Actions, including publishing the Bottles shim release after its version is pinned on `main` |
+| `dist.sh` | Builds the release archive locally; the GitHub Action publishes it for Bottles installers |
 | `patch/` | The older launch-only patch, no longer installed by anything |
 
 Every one of these has a `README.md` for orientation. `bleshim/` and

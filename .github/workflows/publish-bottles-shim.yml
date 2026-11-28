@@ -1,0 +1,59 @@
+name: Publish Bottles shim
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - bottles/Games/mywhoosh.yml
+      - bottles/Games/mywhoosh-hd.yml
+      - bottles/mywhoosh-ble.sh
+      - bottles/mywhoosh-update.py
+      - bleshim/**
+      - exportshim/**
+      - dist.sh
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read pinned shim release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          standard="$(sed -n 's/^      shim_release=//p' bottles/Games/mywhoosh.yml)"
+          hd="$(sed -n 's/^      shim_release=//p' bottles/Games/mywhoosh-hd.yml)"
+          if [[ -z "$standard" || "$standard" != "$hd" ]]; then
+            echo "Both Bottles manifests must pin the same shim release." >&2
+            exit 1
+          fi
+          if [[ ! "$standard" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid shim release tag: $standard" >&2
+            exit 1
+          fi
+          echo "tag=$standard" >> "$GITHUB_OUTPUT"
+          if gh release view "$standard" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Release $standard already exists; nothing to publish."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install Mono compiler
+        if: steps.release.outputs.exists != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes mono-mcs
+
+      - name: Build and publish release
+        if: steps.release.outputs.exists != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: ./dist.sh --release "$RELEASE_TAG"
