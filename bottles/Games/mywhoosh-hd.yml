@@ -29,13 +29,13 @@ Steps:
   - action: run_script
     script: |
       set -eu
-      shim_release=v0.2.0
+      shim_release=v0.3.0
       support="!bottle_drive/MyWhooshSupport"
       cache="$HOME/.cache/mywhoosh"
       archive="$cache/mywhoosh-bleshim-$shim_release.tar.gz"
       vkd3d="$cache/vkd3d-proton-3.0.1.tar.zst"
       mkdir -p "$support" "$cache" "$cache/vkd3d"
-      curl -fL "https://github.com/Dj0ulo/mywhoosh-linux/releases/download/$shim_release/mywhoosh-bleshim-$shim_release.tar.gz" -o "$archive"
+      curl -fL "https://github.com/KastenKlicker/mywhoosh-linux/releases/download/$shim_release/mywhoosh-bleshim-$shim_release.tar.gz" -o "$archive"
       tar -xzf "$archive" --strip-components=1 -C "$support"
       curl -fL "https://github.com/HansKristian-Work/vkd3d-proton/releases/download/v3.0.1/vkd3d-proton-3.0.1.tar.zst" -o "$vkd3d"
       tar --zstd -xf "$vkd3d" -C "$cache/vkd3d" --strip-components=1
