@@ -112,7 +112,7 @@ class HealTests(Base):
         self.assertEqual(self.starts(), [])
 
     def test_failed_re_arm_does_not_escape(self):
-        self.fake.fail[(self.open_hr, "StartNotify")] = helper.dbus.exceptions.DBusException(
+        self.fake.fail[(self.open_hr, "StartNotify")] = helper.DBusException(
             "x", name="org.bluez.Error.Failed")
         self.s.run_heal()
         self.assertIn((ADDR, HR_MEASUREMENT), self.s.subscribed)

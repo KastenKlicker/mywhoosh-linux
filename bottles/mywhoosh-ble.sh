@@ -35,36 +35,9 @@ case "$DIR" in
 esac
 MONO_TREE="$PREFIX/drive_c/windows/mono/mono-2.0/lib"
 
-# ------------------------------------------------------------ the Flatpak case
-# Bottles is commonly installed as a Flatpak, and its sandbox cannot reach Bluetooth
-# from: the Flathub manifest grants no --socket=system-bus and no
-# --system-talk-name=org.bluez, so BlueZ is not merely unauthorised, it is
-# absent.  Two other things it does grant make this a detour rather than a wall:
-#
-#   --talk-name=org.freedesktop.Flatpak  so flatpak-spawn can run the helper on
-#                                        the host, with the host's python3 and
-#                                        the host's system bus
-#   --share=network                      so the host's loopback is the same
-#                                        loopback the shim inside Wine dials
-#
-# Everything that wants Linux rather than the sandbox therefore goes through
-# $HOST.  Outside a Flatpak both are empty and the commands run as written.
-IN_FLATPAK=0
-[ -f /.flatpak-info ] && IN_FLATPAK=1
-HOST=""
-HOST_BG=""
-if [ "$IN_FLATPAK" = 1 ] && command -v flatpak-spawn >/dev/null 2>&1; then
-    HOST="flatpak-spawn --host"
-    # --watch-bus so the helper on the host dies with the flatpak-spawn that
-    # started it: that process is what the pidfile holds, and killing it is the
-    # only handle `stop` has on a process in another namespace.
-    HOST_BG="flatpak-spawn --host --watch-bus"
-fi
-
-# The pre-launch script may inherit the game's runtime environment, which can
-# carry an LD_LIBRARY_PATH. The system python3 loading dbus and gi
-# against those libraries is a segfault or an ImportError, depending on the
-# distribution.  The helper is a Linux program and wants a Linux environment.
+# The pre-launch script may inherit the game's runtime environment. The helper
+# runs inside Bottles and talks to BlueZ through the explicitly permitted system
+# bus names; it must not escape the sandbox via flatpak-spawn.
 clean_env() {
     unset LD_PRELOAD LD_LIBRARY_PATH PYTHONPATH PYTHONHOME
 }
@@ -88,46 +61,28 @@ say() { echo "[mywhoosh-ble] $*"; }
 deps_report() {
     local ok=0 ver selected err
 
-    if [ "$IN_FLATPAK" = 1 ]; then
-        if [ -n "$HOST" ]; then
-            say "ok    Flatpak Bottles -- the helper runs on the host, via flatpak-spawn"
-        else
-            say "MISSING flatpak-spawn inside this Flatpak"
-            say "      the sandbox cannot reach BlueZ itself, and without"
-            say "      flatpak-spawn there is no way out to the host that can."
-            say "      Grant Bottles access to org.freedesktop.Flatpak, or use Bottles outside Flatpak."
-            ok=1
-        fi
-    fi
-
-    if ver=$($HOST python3 -V 2>&1); then
+    if ver=$(python3 -V 2>&1); then
         say "ok    python3 ($ver)"
     else
         say "MISSING python3 -- the helper cannot run at all"
         ok=1
     fi
 
-    local missing=""
-    $HOST python3 -c "import dbus" 2>/dev/null || missing="$missing dbus-python"
-    $HOST python3 -c "import gi; gi.require_version('GLib','2.0')" 2>/dev/null || missing="$missing PyGObject"
-    if [ -z "$missing" ]; then
-        say "ok    python dbus + PyGObject"
+    if python3 -c "import gi; gi.require_version('Gio','2.0'); from gi.repository import Gio, GLib" 2>/dev/null; then
+        say "ok    PyGObject GIO D-Bus client"
     else
-        say "MISSING python modules:$missing"
-        # A Flatpak Bottles install pulls in neither, and
-        # the host it spawns the helper on may have neither either.
-        say "      Debian/Ubuntu:  sudo apt install python3-dbus python3-gi"
-        say "      Fedora:         sudo dnf install python3-dbus python3-gobject"
-        say "      Arch:           sudo pacman -S python-dbus python-gobject"
+        say "MISSING PyGObject with GIO support"
+        say "      Debian/Ubuntu:  sudo apt install python3-gi"
+        say "      Fedora:         sudo dnf install python3-gobject"
+        say "      Arch:           sudo pacman -S python-gobject"
         ok=1
     fi
 
-    # Use the helper's selection logic on the host, including under Flatpak.
+    # Use the helper's adapter selection logic inside Bottles.
     # Preserve explicit overrides; auto selects again at every game launch.
-    # Only stdout is the answer: anything on stderr (a warning, flatpak-spawn
-    # chatter) must not end up in --adapter, and a traceback is one line too many.
+    # Only stdout is the answer; diagnostics must not end up in --adapter.
     err=$(mktemp)
-    if selected=$($HOST python3 "$HELPER" --check-adapter --adapter "$ADAPTER" 2>"$err") \
+    if selected=$(python3 "$HELPER" --check-adapter --adapter "$ADAPTER" 2>"$err") \
        && [ -n "$selected" ]; then
         ADAPTER="$selected"
         say "ok    BlueZ adapter $ADAPTER"
@@ -142,12 +97,11 @@ deps_report() {
     # Network controllers (BikeControl and other OpenBikeControl devices) are
     # found over mDNS by avahi-daemon.  Optional: Bluetooth needs none of it,
     # so this never fails the check, it only says what will not be found.
-    if $HOST python3 -c "import dbus, sys; sys.exit(0 if dbus.SystemBus().name_has_owner('org.freedesktop.Avahi') else 1)" 2>/dev/null; then
-        say "ok    avahi-daemon (network controllers such as BikeControl)"
+    if python3 "$HELPER" --check-obc 2>/dev/null; then
+        say "ok    Avahi mDNS browser available (OpenBikeControl)"
     else
-        say "note  no avahi-daemon -- Bluetooth is unaffected, but network controllers"
-        say "      such as BikeControl will not be found.  It is usually the avahi-daemon"
-        say "      package, enabled with:  sudo systemctl enable --now avahi-daemon"
+        say "note  Avahi is unavailable -- Bluetooth still works, but OpenBikeControl"
+        say "      discovery needs avahi-daemon and the org.freedesktop.Avahi permission"
     fi
 
     return $ok
@@ -211,9 +165,9 @@ install_game_shim() {
 }
 
 notify() {
-    # Through the host as well: the Flatpak runtime may have no notify-send,
-    # and the manifest asks for no notification name on the session bus.
-    $HOST notify-send -a MyWhoosh -u critical "MyWhoosh: no Bluetooth" "$1" 2>/dev/null
+    if command -v notify-send >/dev/null 2>&1; then
+        notify-send -a MyWhoosh -u critical "MyWhoosh: no Bluetooth" "$1" 2>/dev/null || true
+    fi
     say "$1"
 }
 
@@ -285,7 +239,7 @@ start)
         exit 0
     fi
 
-    setsid nohup $HOST_BG python3 "$HELPER" -v --port "$PORT" --adapter "$ADAPTER" \
+    setsid nohup python3 "$HELPER" -v --port "$PORT" --adapter "$ADAPTER" \
         >> "$LOG" 2>&1 < /dev/null &
     echo $! > "$PIDFILE"
 
@@ -305,9 +259,7 @@ start)
     ;;
 
 stop)
-    # Only what we started: a helper someone is running by hand in a terminal
-    # has no pidfile here and is none of our business.  Under Flatpak the pid is
-    # the flatpak-spawn that carries the helper, which --watch-bus ties to it.
+    # Only stop a helper this launch script started.
     if [ -f "$PIDFILE" ]; then
         pid=$(cat "$PIDFILE")
         kill "$pid" 2>/dev/null && say "stopped the helper (pid $pid)"

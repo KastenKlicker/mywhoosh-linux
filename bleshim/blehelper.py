@@ -60,7 +60,8 @@ second.  That is what a user sees when the whole window stops answering.
 
 Now the main loop only ever runs the instantly-answerable work -- the radio
 question, from an in-memory cache, and scan toggling -- and one worker thread
-takes everything potentially slow, in order, on its own D-Bus connection.  A
+takes everything potentially slow, in order, over the thread-safe GIO D-Bus
+connection. A
 connect that takes half a minute now delays only other connection-type
 operations; scans, radio polls and the stream of notifications keep flowing the
 whole time.
@@ -93,9 +94,10 @@ import sys
 import threading
 import time
 
-import dbus
-import dbus.mainloop.glib
-from gi.repository import GLib
+import gi
+
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib
 
 BLUEZ = "org.bluez"
 OM_IFACE = "org.freedesktop.DBus.ObjectManager"
@@ -120,6 +122,189 @@ SUBSCRIPTION_GRACE = 30       # seconds subscriptions outlive their client
 HEAL_INTERVAL = 10            # seconds between checks for a dropped subscription
 
 verbose = False
+
+
+class DBusException(Exception):
+    """A D-Bus call failed, preserving the remote error name when available."""
+
+    def __init__(self, message, name="org.freedesktop.DBus.Error.Failed"):
+        super().__init__(message)
+        self.name = name
+
+    def get_dbus_name(self):
+        return self.name
+
+    def get_dbus_message(self):
+        return str(self)
+
+
+METHOD_SIGNATURES = {
+    (OM_IFACE, "GetManagedObjects"): "",
+    (ADAPTER_IFACE, "SetDiscoveryFilter"): "a{sv}",
+    (ADAPTER_IFACE, "StartDiscovery"): "",
+    (ADAPTER_IFACE, "StopDiscovery"): "",
+    (PROPS_IFACE, "Get"): "ss",
+    (PROPS_IFACE, "Set"): "ssv",
+    (DEVICE_IFACE, "Connect"): "",
+    (DEVICE_IFACE, "Disconnect"): "",
+    (CHAR_IFACE, "ReadValue"): "a{sv}",
+    (CHAR_IFACE, "WriteValue"): "aya{sv}",
+    (CHAR_IFACE, "StartNotify"): "",
+    (CHAR_IFACE, "StopNotify"): "",
+    ("org.freedesktop.Avahi.Server", "ServiceBrowserNew"): "iissu",
+    ("org.freedesktop.Avahi.Server", "ResolveService"): "iisssiu",
+    ("org.freedesktop.Avahi.Server", "GetVersionString"): "",
+    ("org.freedesktop.Avahi.ServiceBrowser", "Free"): "",
+}
+
+
+def _variant(signature, value):
+    if signature == "a{sv}":
+        return {key: _variant("v", item) for key, item in value.items()}
+    if signature == "v":
+        if isinstance(value, bool):
+            signature = "b"
+        elif isinstance(value, str):
+            signature = "s"
+        elif isinstance(value, int):
+            signature = "u"
+        return GLib.Variant("v", GLib.Variant(signature, _variant(signature, value)))
+    if signature == "ay":
+        return bytes(value)
+    if signature == "b":
+        return bool(value)
+    if signature in ("i", "u"):
+        return int(value)
+    return value
+
+
+class DBusInterface:
+    def __init__(self, bus, destination, path, interface):
+        self.bus = bus
+        self.destination = destination
+        self.path = path
+        self.interface = interface
+
+    def __getattr__(self, method):
+        signature = METHOD_SIGNATURES.get((self.interface, method))
+        if signature is None:
+            raise AttributeError("unsupported D-Bus method %s.%s" % (self.interface, method))
+
+        def call(*args, **kwargs):
+            reply_handler = kwargs.pop("reply_handler", None)
+            error_handler = kwargs.pop("error_handler", None)
+            if kwargs:
+                raise TypeError("unexpected D-Bus call arguments: %s" % ", ".join(kwargs))
+            parameters = _method_parameters(signature, args)
+            if reply_handler is not None:
+                self.bus.call_async(self.destination, self.path, self.interface, method,
+                                    parameters, reply_handler, error_handler)
+                return
+            return self.bus.call_sync(self.destination, self.path, self.interface,
+                                      method, parameters)
+        return call
+
+
+class DBusObject:
+    def __init__(self, bus, destination, path):
+        self.bus = bus
+        self.destination = destination
+        self.path = path
+
+
+def _method_parameters(signature, args):
+    if not signature:
+        if args:
+            raise TypeError("D-Bus method takes no arguments")
+        return None
+
+    types = []
+    i = 0
+    while i < len(signature):
+        if signature[i] == "a" and signature[i + 1] == "{":
+            end = signature.index("}", i) + 1
+            types.append(signature[i:end])
+            i = end
+        elif signature[i] == "a":
+            types.append(signature[i:i + 2])
+            i += 2
+        else:
+            types.append(signature[i])
+            i += 1
+    if len(args) != len(types):
+        raise TypeError("D-Bus method expected %d arguments, got %d" % (len(types), len(args)))
+    values = [_variant(t, value) for t, value in zip(types, args)]
+    return GLib.Variant("(%s)" % signature, tuple(values))
+
+
+class SystemBus:
+    """Small GIO D-Bus client; it uses only the PyGObject runtime Bottles ships."""
+
+    def __init__(self):
+        try:
+            self.connection = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+        except GLib.Error as error:
+            name = Gio.DBusError.get_remote_error(error) or "org.freedesktop.DBus.Error.Failed"
+            raise DBusException(error.message, name) from error
+
+    def get_object(self, destination, path):
+        return DBusObject(self, destination, path)
+
+    def call_sync(self, destination, path, interface, method, parameters):
+        try:
+            reply = self.connection.call_sync(
+                destination, path, interface, method, parameters, None,
+                Gio.DBusCallFlags.NONE, -1, None)
+        except GLib.Error as error:
+            name = Gio.DBusError.get_remote_error(error) or "org.freedesktop.DBus.Error.Failed"
+            raise DBusException(error.message, name) from error
+        values = reply.unpack() if reply is not None else ()
+        return values[0] if len(values) == 1 else values
+
+    def call_async(self, destination, path, interface, method, parameters,
+                   reply_handler, error_handler):
+        def finished(connection, result, _data):
+            try:
+                reply = connection.call_finish(result)
+                values = reply.unpack() if reply is not None else ()
+                reply_handler(*values)
+            except GLib.Error as error:
+                name = Gio.DBusError.get_remote_error(error) or "org.freedesktop.DBus.Error.Failed"
+                if error_handler:
+                    error_handler(DBusException(error.message, name))
+                else:
+                    log("async D-Bus call %s.%s failed: %s", interface, method, error.message)
+
+        try:
+            self.connection.call(destination, path, interface, method, parameters, None,
+                                 Gio.DBusCallFlags.NONE, -1, None, finished, None)
+        except GLib.Error as error:
+            name = Gio.DBusError.get_remote_error(error) or "org.freedesktop.DBus.Error.Failed"
+            if error_handler:
+                error_handler(DBusException(error.message, name))
+            else:
+                log("async D-Bus call %s.%s failed: %s", interface, method, error.message)
+
+    def add_signal_receiver(self, handler, dbus_interface, signal_name, path_keyword=None):
+        def received(_connection, _sender, path, _interface, _member, parameters, _data):
+            args = parameters.unpack()
+            kwargs = {path_keyword: path} if path_keyword else {}
+            handler(*args, **kwargs)
+
+        self.connection.signal_subscribe(
+            None, dbus_interface, signal_name, None, None,
+            Gio.DBusSignalFlags.NONE, received, None)
+
+
+def Interface(obj, interface):
+    if isinstance(obj, DBusObject):
+        return DBusInterface(obj.bus, obj.destination, obj.path, interface)
+
+    class FakeDBusInterface:
+        def __getattr__(self, method):
+            return obj.get_dbus_method(method, interface)
+
+    return FakeDBusInterface()
 
 
 def log(fmt, *a):
@@ -173,16 +358,15 @@ def select_adapter(objects, requested="auto"):
 class Bluez:
     """BlueZ, in the few verbs the shim needs of it.
 
-    One instance per D-Bus connection: dbus-python connections are not
-    thread-safe, so the main loop and the worker each carry their own.  This
-    class holds no state of its own -- whatever two threads must agree on, the
-    scan toggle chief among it, lives in the Server that owns both instances.
+    GIO's D-Bus connection is thread-safe.  This class holds no session state
+    of its own -- whatever threads must agree on, the scan toggle chief among
+    it, lives in the Server that owns the Bluez handles.
     """
 
     def __init__(self, bus, adapter):
         self.bus = bus
         self.adapter_path = "/org/bluez/%s" % adapter
-        self.om = dbus.Interface(bus.get_object(BLUEZ, "/"), OM_IFACE)
+        self.om = Interface(bus.get_object(BLUEZ, "/"), OM_IFACE)
 
     # --------------------------------------------------------------- lookup
 
@@ -242,7 +426,7 @@ class Bluez:
                            "that name, otherwise relaunch the game" % self.adapter_path.rsplit("/", 1)[-1])
         if not props.get("Powered", False):
             raise BleError("Bluetooth adapter is powered off")
-        return dbus.Interface(self.bus.get_object(BLUEZ, self.adapter_path), ADAPTER_IFACE)
+        return Interface(self.bus.get_object(BLUEZ, self.adapter_path), ADAPTER_IFACE)
 
     def radios(self):
         """Every adapter BlueZ has, and whether it is powered.
@@ -275,24 +459,22 @@ class Bluez:
     def start_scan(self):
         adapter = self.adapter()
         try:
-            # Introspection can disappear during a controller reset. An explicit
-            # a{sv} signature prevents dbus-python inferring a string dictionary
-            # and throwing TypeError before the server can return a D-Bus error.
-            adapter.SetDiscoveryFilter(
-                dbus.Dictionary({"Transport": "le", "DuplicateData": dbus.Boolean(True)}, signature="sv"),
-                signature="a{sv}")
-        except dbus.DBusException as e:
+            # Use a typed GVariant dictionary: introspection can disappear
+            # during a controller reset, but the D-Bus argument signature must
+            # still be a{sv}.
+            adapter.SetDiscoveryFilter({"Transport": "le", "DuplicateData": True})
+        except DBusException as e:
             log("discovery filter refused (%s), scanning anyway", e.get_dbus_name())
         try:
             adapter.StartDiscovery()
-        except dbus.DBusException as e:
+        except DBusException as e:
             if e.get_dbus_name() != "org.bluez.Error.InProgress":
                 raise
 
     def stop_scan(self):
         try:
             self.adapter().StopDiscovery()
-        except (BleError, dbus.DBusException) as e:
+        except (BleError, DBusException) as e:
             trace("StopDiscovery: %s", e)
 
     def wait_for_advert(self, addr, seconds, host=None):
@@ -303,13 +485,13 @@ class Bluez:
         Waiting here turns "connect failed" into "connect took a moment".
 
         Scanning state is shared with the main loop (whether a discovery is
-        running is one fact, not one per thread), but the D-Bus calls ride
-        this thread's own connection: `host`, when given, is the Server, and
-        it reports the shared flag and serialized the toggle.  A scan that
-        *this* wait started is stopped again on the way out.
+        running is one fact, not one per thread); the GIO D-Bus connection is
+        thread-safe. `host`, when given, is the Server, and it reports the
+        shared flag and serializes the toggle. A scan that *this* wait started
+        is stopped again on the way out.
 
-        Runs on the worker thread; a restful poll of the worker's own
-        connection instead of BlueZ signals keeps the code readable.
+        Runs on the worker thread; a restful poll instead of BlueZ signals
+        keeps the code readable.
         """
         end = time.monotonic() + seconds
         started_here = False
@@ -350,23 +532,23 @@ class Bluez:
                 raise BleError("%s is not on the air (asleep, or out of range)" % addr)
             path = self.device_path(addr)
 
-        props = dbus.Interface(self.bus.get_object(BLUEZ, path), PROPS_IFACE)
+        props = Interface(self.bus.get_object(BLUEZ, path), PROPS_IFACE)
         if not props.Get(DEVICE_IFACE, "Connected"):
             if not self.on_air(addr) and not self.wait_for_advert(addr, ADVERT_TIMEOUT, host):
                 raise BleError("%s is not on the air (asleep, or out of range)" % addr)
-            dev = dbus.Interface(self.bus.get_object(BLUEZ, path), DEVICE_IFACE)
+            dev = Interface(self.bus.get_object(BLUEZ, path), DEVICE_IFACE)
             log("connecting to %s", addr)
             try:
                 dev.Connect()
-            except dbus.DBusException as e:
+            except DBusException as e:
                 raise BleError("Connect() failed: %s" % e.get_dbus_message())
 
         try:
             # An untrusted device is one BlueZ will not let reconnect on its
             # own, and a trainer that sleeps between intervals needs to.
             if not props.Get(DEVICE_IFACE, "Trusted"):
-                props.Set(DEVICE_IFACE, "Trusted", dbus.Boolean(True))
-        except dbus.DBusException:
+                props.Set(DEVICE_IFACE, "Trusted", True)
+        except DBusException:
             pass
 
         # The GATT tree takes a moment once the link is up; BlueZ flips
@@ -391,7 +573,7 @@ class Bluez:
                                 for p, ifaces in self.objects().items())):
                     log("%s never reported ServicesResolved; using the services it has", addr)
                     break
-            except dbus.DBusException:
+            except DBusException:
                 raise BleError("%s went away while resolving its services" % addr)
             if time.monotonic() >= end:
                 raise BleError("connected to %s but its services never resolved" % addr)
@@ -407,9 +589,9 @@ class Bluez:
         if path not in objs:
             return
         try:
-            dbus.Interface(self.bus.get_object(BLUEZ, path), DEVICE_IFACE).Disconnect()
+            Interface(self.bus.get_object(BLUEZ, path), DEVICE_IFACE).Disconnect()
             log("%s disconnected", addr)
-        except dbus.DBusException as e:
+        except DBusException as e:
             trace("Disconnect(%s): %s", addr, e.get_dbus_name())
 
     # ----------------------------------------------------------------- gatt
@@ -532,12 +714,12 @@ class Bluez:
         return self.char_candidates(addr, char_uuid, want)[0]
 
     def char_at(self, path):
-        return dbus.Interface(self.bus.get_object(BLUEZ, path), CHAR_IFACE)
+        return Interface(self.bus.get_object(BLUEZ, path), CHAR_IFACE)
 
     def read(self, addr, char_uuid):
         try:
             value = self.char_at(self.char_path(addr, char_uuid, "read")).ReadValue({})
-        except dbus.DBusException as e:
+        except DBusException as e:
             raise BleError("ReadValue failed: %s" % e.get_dbus_message())
         return bytes(bytearray(value))
 
@@ -545,8 +727,8 @@ class Bluez:
         options = {"type": "request" if with_response else "command"}
         try:
             self.char_at(self.char_path(addr, char_uuid, "write")).WriteValue(
-                dbus.Array(value, signature="y"), options)
-        except dbus.DBusException as e:
+                list(value), options)
+        except DBusException as e:
             raise BleError("WriteValue failed: %s" % e.get_dbus_message())
 
     def notify(self, addr, char_uuid, enable, path=None):
@@ -562,7 +744,7 @@ class Bluez:
             path = path or self.char_path(addr, char_uuid, "notify")
             try:
                 self.char_at(path).StopNotify()
-            except dbus.DBusException as e:
+            except DBusException as e:
                 raise BleError("StopNotify failed: %s" % e.get_dbus_message())
             return path
         candidates = self.char_candidates(addr, char_uuid, "notify")
@@ -576,7 +758,7 @@ class Bluez:
             try:
                 self.char_at(path).StartNotify()
                 return path
-            except dbus.DBusException as e:
+            except DBusException as e:
                 # Subscribing twice is the game re-pairing a sensor it already
                 # has, which is not a failure worth reporting up.
                 if e.get_dbus_name() == "org.bluez.Error.InProgress":
@@ -683,7 +865,7 @@ class Zeroconf:
                                     signal_name=signal, path_keyword="path")
 
     def server(self):
-        return dbus.Interface(self.bus.get_object(self.AVAHI, "/"), self.SERVER_IFACE)
+        return Interface(self.bus.get_object(self.AVAHI, "/"), self.SERVER_IFACE)
 
     def type_of(self, path):
         for stype, bpath in self.browsers.items():
@@ -704,8 +886,8 @@ class Zeroconf:
             return
         try:
             path = self.server().ServiceBrowserNew(
-                self.IF_UNSPEC, self.PROTO_INET, stype, "", dbus.UInt32(0))
-        except dbus.DBusException as e:
+                self.IF_UNSPEC, self.PROTO_INET, stype, "", 0)
+        except DBusException as e:
             if e.get_dbus_name() == "org.freedesktop.DBus.Error.ServiceUnknown":
                 raise BleError("avahi-daemon is not running, so no %s can be found" % stype)
             raise
@@ -722,8 +904,8 @@ class Zeroconf:
                 del self.resolved[key]
             self.resolving = {k for k in self.resolving if k[0] != t}
             try:
-                dbus.Interface(self.bus.get_object(self.AVAHI, path), self.BROWSER_IFACE).Free()
-            except dbus.DBusException as e:
+                Interface(self.bus.get_object(self.AVAHI, path), self.BROWSER_IFACE).Free()
+            except DBusException as e:
                 trace("ServiceBrowser.Free(%s): %s", t, e.get_dbus_name())
             log("stopped browsing for %s", t)
 
@@ -753,7 +935,7 @@ class Zeroconf:
         # Asynchronous, so a phone that has gone quiet between its
         # announcement and our question costs Avahi's timeout, not the loop's.
         self.server().ResolveService(interface, protocol, name, stype, domain,
-                                     self.PROTO_INET, dbus.UInt32(0),
+                                     self.PROTO_INET, 0,
                                      reply_handler=resolved, error_handler=failed)
 
     def on_item_remove(self, interface, protocol, name, stype, domain, flags, path=None):
@@ -926,7 +1108,7 @@ class Server:
         for (addr, uuid), path in subs:
             try:
                 self.main_bluez.notify(addr, uuid, False, path)
-            except (BleError, dbus.DBusException) as e:
+            except (BleError, DBusException) as e:
                 trace("StopNotify(%s, %s): %s", addr, uuid, e)
         if subs:
             log("no client returned; stopped %d subscription(s)", len(subs))
@@ -1006,11 +1188,10 @@ class Server:
     def request_scan(self, want, by_bluez):
         """Turn scanning on or off on behalf of any thread.
 
-        The D-Bus call must ride the asking thread's own connection, so the
-        thread hands in its own Bluez handle; the lock means two threads can
-        never disagree about whether a discovery is running or stop each
-        other's discovery out from under them.  No-op, not an error, when the
-        state already agrees with the request.
+        The lock means two threads can never disagree about whether a
+        discovery is running or stop each other's discovery out from under
+        them. No-op, not an error, when the state already agrees with the
+        request.
         """
         with self.scan_lock:
             if bool(want) == bool(self.scanning):
@@ -1036,7 +1217,7 @@ class Server:
         """One snapshot of Adapter1.Powered, straight from BlueZ."""
         try:
             radios = self.main_bluez.radios()
-        except dbus.DBusException as e:
+        except DBusException as e:
             log("radio refresh failed: %s", e.get_dbus_message())
             return
         with self.radios_lock:
@@ -1098,7 +1279,7 @@ class Server:
                 log("scan: %s", e)
                 self.send({"id": rid, "ok": False, "error": str(e)})
                 return
-            except dbus.DBusException as e:
+            except DBusException as e:
                 log("scan: %s", e.get_dbus_message())
                 self.send({"id": rid, "ok": False, "error": e.get_dbus_message()})
                 return
@@ -1130,7 +1311,7 @@ class Server:
                 log("browse: %s", e)
                 self.send({"id": rid, "ok": False, "error": str(e)})
                 return
-            except dbus.DBusException as e:
+            except DBusException as e:
                 log("browse: %s", e.get_dbus_message())
                 self.send({"id": rid, "ok": False, "error": e.get_dbus_message()})
                 return
@@ -1162,15 +1343,14 @@ class Server:
     def worker_loop(self):
         """The thread that may block, for as long as BlueZ needs to.
 
-        One D-Bus connection of its own -- dbus-python connections bind to the
-        thread that creates them -- and one job at a time, so two connects can
-        never race each other and a read cannot land in the middle of a link
-        being set up.  Replies leave via the outbox and are written by the
-        main loop, so this thread never touches the socket.
+        One job at a time, so two connects can never race each other and a read
+        cannot land in the middle of a link being set up. Replies leave via the
+        outbox and are written by the main loop, so this thread never touches
+        the socket.
         """
         try:
-            self.worker_bluez = Bluez(dbus.SystemBus(), self.main_bluez.adapter_path.rsplit("/", 1)[-1])
-        except dbus.DBusException as e:
+            self.worker_bluez = Bluez(SystemBus(), self.main_bluez.adapter_path.rsplit("/", 1)[-1])
+        except DBusException as e:
             log("worker cannot open its D-Bus connection (%s) -- slow operations will fail", e)
             while True:
                 req, rid = self.work.get()
@@ -1197,7 +1377,7 @@ class Server:
                 trace("%s: %s", op, e)
                 self.post({"id": rid, "ok": False, "error": str(e)})
                 continue
-            except dbus.DBusException as e:
+            except DBusException as e:
                 log("%s: %s", op, e.get_dbus_message())
                 if op == "connect" and addr:
                     self.quiescence.penalize(addr)
@@ -1280,8 +1460,8 @@ class Server:
 
         Only while a client is connected: without one, nobody reads the
         values, and the grace period is deciding whether to stop them.  The
-        pass itself runs on the worker, which owns the slow D-Bus calls and
-        has its own connection, and at most one waits there at a time.
+        pass itself runs on the worker, which owns the slow D-Bus calls, and
+        at most one waits there at a time.
         """
         if self.client is None:
             return True
@@ -1334,7 +1514,7 @@ class Server:
                     continue
             try:
                 used = bz.notify(addr, uuid, True, path)
-            except (BleError, dbus.DBusException) as e:
+            except (BleError, DBusException) as e:
                 log("re-arming %s %s failed: %s", addr, uuid, e)
                 continue
             with self.meta_lock:
@@ -1355,7 +1535,7 @@ class Server:
         bz = self.main_bluez
         try:
             objs = bz.objects()
-        except dbus.DBusException as e:
+        except DBusException as e:
             log("notify restore: %s", e.get_dbus_message())
             return
         devices = {path: str(ifaces[DEVICE_IFACE].get("Address", "")).upper()
@@ -1390,7 +1570,7 @@ class Server:
                 return self.path_addr[path]
         try:
             d = self.main_bluez.objects().get(path, {}).get(DEVICE_IFACE, {})
-        except dbus.DBusException:
+        except DBusException:
             return ""
         addr = str(d.get("Address", "")).upper()
         if addr:
@@ -1410,7 +1590,7 @@ class Server:
         """
         try:
             objs = self.main_bluez.objects()
-        except dbus.DBusException:
+        except DBusException:
             return
         prefix = self.main_bluez.adapter_path + "/"
         with self.meta_lock:
@@ -1429,7 +1609,7 @@ class Server:
         sent = 0
         try:
             objs = self.main_bluez.objects()
-        except dbus.DBusException as e:
+        except DBusException as e:
             log("announce: %s", e.get_dbus_message())
             return
         prefix = self.main_bluez.adapter_path + "/"
@@ -1466,8 +1646,8 @@ class Server:
                    "rssi": int(props.get("RSSI", 0))})
 
     def on_properties_changed(self, iface, changed, invalidated=None, path=None):
-        # `invalidated` defaults because dbus-python calls this straight: a
-        # sender omitting it would be a TypeError swallowed by the dispatch,
+        # `invalidated` defaults because the signal callback calls this
+        # directly: an omitted argument would be a TypeError swallowed by dispatch,
         # and on the char branch that drops heart-rate values on the floor.
         if iface == CHAR_IFACE and "Value" in changed:
             with self.meta_lock:
@@ -1521,7 +1701,7 @@ class Server:
             # (Address, Alias, UUIDs as a whole) come from the object itself.
             try:
                 props = self.main_bluez.objects().get(path, {}).get(DEVICE_IFACE, {})
-            except dbus.DBusException:
+            except DBusException:
                 return
             if props:
                 self.advert(props)
@@ -1615,18 +1795,31 @@ def main():
     ap.add_argument("--adapter", default="auto", help="BlueZ adapter (default: the sole powered adapter)")
     ap.add_argument("--check-adapter", action="store_true",
                     help="print the selected powered adapter and exit without scanning")
+    ap.add_argument("--check-obc", action="store_true",
+                    help="check Avahi access for OpenBikeControl discovery")
     ap.add_argument("--list", action="store_true", help="scan, print what is on the air, exit")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args()
     verbose = args.verbose
 
-    dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+    if args.check_obc:
+        try:
+            bus = SystemBus()
+            version = Interface(bus.get_object(Zeroconf.AVAHI, "/"),
+                                Zeroconf.SERVER_IFACE).GetVersionString()
+        except DBusException as e:
+            raise SystemExit("cannot access Avahi for OpenBikeControl: %s (%s)"
+                             % (e.get_dbus_message(), e.get_dbus_name()))
+        print("Avahi %s" % version)
+        return
+
     try:
-        bus = dbus.SystemBus()
-        objects = dbus.Interface(bus.get_object(BLUEZ, "/"), OM_IFACE).GetManagedObjects()
+        bus = SystemBus()
+        objects = Interface(bus.get_object(BLUEZ, "/"), OM_IFACE).GetManagedObjects()
         adapter = select_adapter(objects, args.adapter)
-    except dbus.DBusException as e:
-        raise SystemExit("cannot talk to BlueZ (%s) -- is bluetoothd running?" % e.get_dbus_name())
+    except DBusException as e:
+        raise SystemExit("cannot talk to BlueZ: %s (%s) -- is bluetoothd running?"
+                         % (e.get_dbus_message(), e.get_dbus_name()))
     except BleError as e:
         raise SystemExit(str(e))
     if args.check_adapter:
@@ -1654,9 +1847,8 @@ def main():
     server.remember_paths()
     server.restore_notifications()
     server.listen()
-    # The worker thread that takes every potentially slow BlueZ operation: it
-    # builds its own D-Bus connection when it starts, which is why it is
-    # started after the loop thread has its own bus in place.
+    # The worker thread takes every potentially slow BlueZ operation. GIO's
+    # shared system-bus connection is safe to use from both threads.
     threading.Thread(target=server.worker_loop,
                      name="blehelper-worker", daemon=True).start()
 

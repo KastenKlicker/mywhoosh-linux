@@ -108,11 +108,6 @@ class Ui:
     def __init__(self, enabled, title):
         self.title = title
         self.enabled = enabled and bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
-        # The same detour as mywhoosh-ble.sh: inside a Flatpak, notify-send
-        # and zenity are the host's.
-        self.host = []
-        if os.path.exists("/.flatpak-info") and shutil.which("flatpak-spawn"):
-            self.host = ["flatpak-spawn", "--host"]
         self.env = {k: v for k, v in os.environ.items()
                     if k not in ("LD_PRELOAD", "LD_LIBRARY_PATH", "PYTHONPATH", "PYTHONHOME")}
         self.icon = None
@@ -122,7 +117,7 @@ class Ui:
         self.last_notified = -100
 
     def _run(self, argv, **kw):
-        return subprocess.run(self.host + argv, env=self.env, stdin=subprocess.DEVNULL,
+        return subprocess.run(argv, env=self.env, stdin=subprocess.DEVNULL,
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                               timeout=10, text=True, **kw)
 
@@ -157,8 +152,8 @@ class Ui:
             # Without --window-icon, zenity shows its own stock progress icon.
             icon = ["--window-icon", self.icon] if self.icon else []
             self.zenity = subprocess.Popen(
-                self.host + ["zenity", "--progress", "--title", self.title, "--text", text,
-                             "--percentage", "0", "--auto-close", "--width", "420"] + icon,
+                ["zenity", "--progress", "--title", self.title, "--text", text,
+                 "--percentage", "0", "--auto-close", "--width", "420"] + icon,
                 env=self.env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, text=True)
         except (OSError, subprocess.SubprocessError):
