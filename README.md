@@ -22,11 +22,15 @@ companion app.
 The install checks all of this at the end and tells you exactly what is missing,
 so you do not have to get it right in advance.
 
-> **Flathub Bottles users:** the Flatpak sandbox cannot reach Bluetooth
-> directly. See [`bottles/README.md`](bottles/README.md) for the one-time host
-> access permission; the helper then runs on your host. The host needs
+> **Flathub Bottles users — Bluetooth permission required:** the Flatpak
+> sandbox cannot reach Bluetooth directly. The easiest way to grant the
+> required host permission is **[Flatseal](https://flathub.org/apps/com.github.tchx84.Flatseal)**
+> (select Bottles, then allow `org.freedesktop.Flatpak` under **Session Bus →
+> Talk**). Restart Bottles completely after changing it. The host also needs
 > `python3-dbus` and `python3-gi` on Debian/Ubuntu, `python3-dbus` and
 > `python3-gobject` on Fedora, or `python-dbus` and `python-gobject` on Arch.
+> The equivalent terminal command and full steps are in
+> [`bottles/README.md`](bottles/README.md).
 
 ---
 

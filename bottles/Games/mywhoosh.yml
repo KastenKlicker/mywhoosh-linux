@@ -26,12 +26,12 @@ Steps:
   - action: run_script
     script: |
       set -eu
-      shim_release=v0.2.0
+      shim_release=v0.3.0
       support="!bottle_drive/MyWhooshSupport"
       cache="$HOME/.cache/mywhoosh"
       archive="$cache/mywhoosh-bleshim-$shim_release.tar.gz"
       mkdir -p "$support" "$cache"
-      curl -fL "https://github.com/Dj0ulo/mywhoosh-linux/releases/download/$shim_release/mywhoosh-bleshim-$shim_release.tar.gz" -o "$archive"
+      curl -fL "https://github.com/KastenKlicker/mywhoosh-linux/releases/download/$shim_release/mywhoosh-bleshim-$shim_release.tar.gz" -o "$archive"
       tar -xzf "$archive" --strip-components=1 -C "$support"
       chmod +x "$support/blehelper.py" "$support/mywhoosh-ble.sh" "$support/mywhoosh-update.py"
       python3 -I "$support/mywhoosh-update.py" --install 9ndh0f2vhzx2 --download-dir "$cache" "!bottle_drive/MyWhoosh"
