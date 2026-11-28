@@ -66,13 +66,15 @@ Three pieces, in the order the game meets them.
 **1. A managed assembly the game loads instead of WinRT.** MyWhoosh's
 `WindowsConnectivity.dll` references an assembly called `Windows`, which on
 Windows is the WinRT metadata file. Mono resolves that reference *by simple
-name*, and searches `MONO_PATH` first — the Bottles installer points that at the support directory
-beside the game directory. So a plain .NET assembly named `Windows.dll` sitting there
-satisfies it, and the
+name*, and searches `MONO_PATH` first. Bottles resolves the configured relative
+path to `Binaries/MyWhooshSupport`, so the installer copies the three managed
+assemblies there beside the game's Win64 directory. The launch hook restores
+these added files after each game update. So a plain .NET assembly named
+`Windows.dll` sitting there satisfies it, and the
 game's calls — `BluetoothLEAdvertisementWatcher.Start`, `ReadValueAsync`,
 `ValueChanged` — land in ordinary C# we wrote. That is `src/Windows.cs`, and it
-is why no Wine change and no game-file edit is needed. (The game will not load
-its own DLL if a single byte of it changed; see `../winmd/README.md`.)
+is why no Wine change and no existing game file is edited. (The game will not
+load its own DLL if a single byte of it changed; see `../winmd/README.md`.)
 
 **2. A Linux helper, `blehelper.py`.** Code inside the Wine prefix cannot talk
 to BlueZ: BlueZ is D-Bus, D-Bus is a Unix socket, and Wine's winsock has no

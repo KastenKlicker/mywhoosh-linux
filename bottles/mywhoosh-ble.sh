@@ -24,11 +24,9 @@ PIDFILE="$DIR/blehelper.pid"
 LOG="${MYWHOOSH_SHIM_LOG:-$DIR/session.log}"
 PORT="${MYWHOOSH_BLE_PORT:-27019}"
 ADAPTER="${MYWHOOSH_BLE_ADAPTER:-auto}"
-# The assemblies the game loads instead of WinRT live beside this script, and
-# the installer's MONO_PATH is what points mono here -- as a Windows path,
-# because that is how mono inside the prefix reads it.
+# The assemblies the game loads instead of WinRT are copied beside the game's
+# binary directory; the script and helper stay outside the replaceable game tree.
 SHIM_DLLS="Windows.dll System.Runtime.WindowsRuntime.dll MyWhooshShim.dll"
-MONO_DIR="Z:$DIR"
 # Where older installs copied them instead. Only a prefix with wine-mono
 # installed in it ever probed that directory.
 case "$DIR" in
@@ -155,13 +153,13 @@ deps_report() {
     return $ok
 }
 
-# Will mono find the shim when the game starts?  Asked at launch, of the
-# game's own environment: either MONO_PATH names this directory, or this is an
-# install from before MONO_PATH whose prefix really has wine-mono in it.
+# Confirm the shim was copied to the directory MONO_PATH resolves to for the
+# game's Win64 executable, or that an older prefix has it in wine-mono's tree.
 shim_reachable() {
-    case ";${MONO_PATH:-};" in
-        *";$MONO_DIR;"*|*";../MyWhooshSupport;"*) return 0 ;;
-    esac
+    local game_dir
+    for game_dir in "$PREFIX/drive_c/MyWhoosh" "$PREFIX/drive_c/MyWhooshHD"; do
+        [ -f "$game_dir/MyWhoosh/Binaries/MyWhooshSupport/Windows.dll" ] && return 0
+    done
     [ -f "$MONO_TREE/mono/4.5/mscorlib.dll" ] && [ -f "$MONO_TREE/Windows.dll" ]
 }
 
@@ -182,6 +180,34 @@ update_game() {
     fi
     python3 -I "$UPDATER" "$(dirname "$DIR")" ||
         say "starting the installed game as it is" | tee -a "$LOG"
+}
+
+install_game_shim() {
+    local game_dir binary_dir target dll
+    for game_dir in "$PREFIX/drive_c/MyWhoosh" "$PREFIX/drive_c/MyWhooshHD"; do
+        binary_dir="$game_dir/MyWhoosh/Binaries"
+        if [ -f "$binary_dir/Win64/MyWhoosh-Win64-Shipping.exe" ]; then
+            target="$binary_dir/MyWhooshSupport"
+            mkdir -p "$target" || {
+                say "could not create managed shim directory: $target" | tee -a "$LOG"
+                return 1
+            }
+            for dll in $SHIM_DLLS; do
+                if [ ! -f "$DIR/$dll" ]; then
+                    say "missing managed shim assembly: $DIR/$dll" | tee -a "$LOG"
+                    return 1
+                fi
+                cp -f "$DIR/$dll" "$target/$dll" || {
+                    say "could not install managed shim assembly: $target/$dll" | tee -a "$LOG"
+                    return 1
+                }
+            done
+            say "installed managed shim assemblies in $target" | tee -a "$LOG"
+            return 0
+        fi
+    done
+    say "MyWhoosh-Win64-Shipping.exe was not found; cannot install the managed shim" | tee -a "$LOG"
+    return 1
 }
 
 notify() {
@@ -215,6 +241,13 @@ check)
     exit 0
     ;;
 
+install)
+    clean_env
+    exec > >(tee -a "$LOG") 2>&1
+    install_game_shim
+    exit 0
+    ;;
+
 start)
     clean_env
     # Bottles starts this in the game's directory, which an update replaces:
@@ -226,6 +259,7 @@ start)
     if port_open; then
         say "a helper is already listening on 127.0.0.1:$PORT -- leaving it alone"
         update_game
+        install_game_shim || notify "the Bluetooth shim assemblies could not be installed beside the game"
         exit 0
     fi
 
@@ -234,11 +268,10 @@ start)
     [ -f "$LOG" ] && mv -f "$LOG" "$LOG.prev" 2>/dev/null
     say "log: $LOG"
     update_game
+    install_game_shim || notify "the Bluetooth shim assemblies could not be installed beside the game"
 
-    # Not a Bluetooth problem but a fatal one: without the shim the game dies
-    # at its first Bluetooth call, with a TypeLoadException naming `Windows`.
     if ! shim_reachable; then
-        notify "mono may not find the Bluetooth shim -- set MONO_PATH=$MONO_DIR in this Bottles program, or reinstall"
+        notify "the managed shim assembly is missing from the game binary directory"
     fi
 
     if [ ! -f "$HELPER" ]; then
