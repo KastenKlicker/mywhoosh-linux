@@ -309,7 +309,7 @@ The gate stays shut, and must: `WahooProgram` is behind it too, and so is the
 ## Open
 
 **The OpenBike path has been ridden once, on one setup:** MyWhoosh HD under
-GE-Proton 11-11 through Lutris, BikeControl on Android and a Zwift Ride. The
+GE-Proton 11-11 in an earlier install, BikeControl on Android and a Zwift Ride. The
 engine does call `OBC_StartScan` with the gate shut, dials what it is handed,
 and shifted on the Ride's buttons once "Virtual Shifting HUD" was on in the
 game's settings. Not yet seen: the standard edition, a controller other than
@@ -317,34 +317,32 @@ BikeControl, and a helper restarted mid-ride (the re-browse is exercised only
 by reading the code).
 
 **Only the pieces have been verified on a clean install, not the whole.** The
-Lutris installer's file steps were dry-run through Lutris' own `CommandsMixin`
-against a scratch prefix, and the session script exercised for
-start/stop/already-running/missing-helper. What has not been done is `lutris -i`
-on a machine with no prefix, all the way to a ride. Two things only that shows:
+previous installer's file steps were dry-run against a scratch prefix, and the
+session script exercised for start/stop/already-running/missing-helper. The
+Bottles installer has not yet been tested from a clean bottle all the way to a
+ride. Two things only that shows:
 
-- that `MONO_PATH` reaches the game through Lutris for every runner people
+- that `MONO_PATH` reaches the game through Bottles for every runner people
   actually use. It is how the installer finds the shim now, because current
   runners (GE-Proton, wine-ge 8) put no wine-mono tree in the prefix at all
   (issue #9). Measured with a probe assembly under GE-Proton10-4's wine: found
   on the runner's shared mono, and ahead of a copy in an in-prefix tree; a Unix
   path is read as `C:\...` and finds nothing. The game itself has not been
-  launched that way through Lutris. `mywhoosh-ble.sh start` warns when neither
+  launched that way through Bottles. `mywhoosh-ble.sh start` warns when neither
   `MONO_PATH` nor a real in-prefix tree would find it;
 - whether the game, freshly installed and never patched, reaches the sensor
   screen.
 
-**The Flatpak path is reasoned, not ridden.** Flatpak Lutris gets no
-`--socket=system-bus` and no `--system-talk-name=org.bluez`, so
-`../lutris/mywhoosh-ble.sh` routes the probes and the helper through
-`flatpak-spawn --host` when `/.flatpak-info` exists, and starts the helper with
-`--watch-bus` so killing the `flatpak-spawn` in the pidfile takes the host
-process with it. That was exercised against a stand-in `flatpak-spawn`, which
-proves the plumbing and the argument quoting but not the two things only a real
-sandbox shows: whether `--watch-bus` really reaps the helper on `stop`, and
-whether the portal's idea of the game directory matches the sandbox's.
+**The Flatpak path is reasoned, not ridden.** Bottles' Flatpak has no
+`--system-talk-name=org.bluez`; the installer helper therefore uses
+`flatpak-spawn --host` when `/.flatpak-info` exists. The user must grant access
+to `org.freedesktop.Flatpak` as documented in `../bottles/README.md`. The
+helper is started with `--watch-bus` so killing the `flatpak-spawn` in the
+pidfile takes the host process with it. This was exercised against a stand-in
+`flatpak-spawn`, not a real sandbox.
 
 **Users install a release, not this tree.** `../dist.sh` builds `src/` and
-`../exportshim/`, packs them with `blehelper.py` and `../lutris/mywhoosh-ble.sh`
+`../exportshim/`, packs them with `blehelper.py` and `../bottles/mywhoosh-ble.sh`
 into one archive, and `--release <tag>` publishes it; the installers fetch that
 tag. So a change here reaches nobody until a release is cut, and the helper can
 never be a different build from the shim it talks to over loopback. `MANIFEST`,

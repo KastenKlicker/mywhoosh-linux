@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the Bluetooth stack and pack it as the release archive the Lutris
+# Build the Bluetooth stack and pack it as the release archive the Bottles
 # installer downloads.
 #
 #   ./dist.sh                  build and pack into build/
@@ -11,7 +11,7 @@
 # the prefix speak a private protocol over loopback, and fetching them
 # separately is how they end up being different builds of it.
 #
-# The game updater (lutris/mywhoosh-update.py) resolves downloads with the
+# The game updater (bottles/mywhoosh-update.py) resolves downloads with the
 # Microsoft Store downloader the installer uses, so a copy ships beside it --
 # pinned, because it runs on every machine with an update to fetch.  Bump both
 # lines together, after reading the new commit.
@@ -53,8 +53,8 @@ cp -f bleshim/build/Windows.dll \
       bleshim/build/System.Runtime.WindowsRuntime.dll \
       exportshim/build/MyWhooshShim.dll \
       bleshim/blehelper.py \
-      lutris/mywhoosh-ble.sh \
-      lutris/mywhoosh-update.py \
+      bottles/mywhoosh-ble.sh \
+      bottles/mywhoosh-update.py \
       "$stage/"
 chmod +x "$stage/blehelper.py" "$stage/mywhoosh-ble.sh" "$stage/mywhoosh-update.py"
 
@@ -96,13 +96,13 @@ if [ -z "$tag" ]; then
     exit 0
 fi
 
-# The installers are release assets too, so a user installs a tested pair
-# rather than whatever the branch looked like today -- which means the tag has
-# to point at the commit that pins it.  Bump first, commit, then publish.
-sed -i "s|^\( *shim_release: \).*|\1$tag|" lutris/*.yml
+# The Bottles feed tracks the default branch, while its manifests pin the
+# released shim archive. Bump those pins and commit before publishing so the
+# tagged source and release asset agree.
+sed -i "s|^      shim_release=.*|      shim_release=$tag|" bottles/Games/*.yml
 if ! git diff --quiet || ! git diff --cached --quiet; then
     echo
-    echo "lutris/*.yml now pin $tag, and the tree has uncommitted changes."
+    echo "bottles/Games/*.yml now pin $tag, and the tree has uncommitted changes."
     echo "gh tags the release at HEAD, so commit first and run this again:"
     echo
     echo "    git commit -am 'Release $tag' && ./dist.sh --release $tag"
@@ -111,8 +111,8 @@ fi
 
 gh release create "$tag" \
     --title "$tag" \
-    --notes "$(printf 'Install with:\n\n    lutris -i https://github.com/Dj0ulo/mywhoosh-linux/releases/download/%s/mywhoosh.yml\n\n```\n%s\n```\n' "$tag" "$(cat "$stage/MANIFEST")")" \
-    "$archive" lutris/mywhoosh.yml lutris/mywhoosh-hd.yml
+    --notes "$(printf 'Add the Bottles installer feed from https://raw.githubusercontent.com/KastenKlicker/mywhoosh-linux/main/bottles under Preferences > Personal Installers.\n\n```\n%s\n```\n' "$(cat "$stage/MANIFEST")")" \
+    "$archive"
 
 echo
 echo "released $tag"

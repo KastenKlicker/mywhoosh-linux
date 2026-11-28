@@ -8,15 +8,15 @@
 #
 # Starts fakehelper here on the Linux side, then runs TestBle --thin with
 # the game's own runtime: Proton wine, the real prefix, MONO_PATH set
-# the way Lutris sets it for the game.  Nothing else in the prefix is
+# the way Bottles sets it for the game. Nothing else in the prefix is
 # touched; no hardware is needed (the fake devices are in fakehelper).
 set -u
 cd "$(dirname "$0")"
 
-export WINEPREFIX="${WINEPREFIX:-$HOME/Games/mywhoosh}"
+export WINEPREFIX="${WINEPREFIX:-$HOME/.local/share/bottles/bottles/mywhoosh}"
 
 # Any recent GE-Proton build will do; the newest one wins.  All of this
-# only points Lutris at wine, the same way run.sh points it at Lutris'
+# only points Bottles at wine, the same way run.sh points it at Bottles'
 # own runner.
 GE="${GE:-$(ls -d "$HOME"/.local/share/Steam/compatibilitytools.d/GE-Proton*/files 2>/dev/null | sort -V | tail -1)}"
 [ -n "$GE" ] || { echo "no GE-Proton under ~/.local/share/Steam/compatibilitytools.d -- set GE=<build>/files" >&2; exit 1; }
@@ -27,10 +27,8 @@ export PATH="$GE/bin:/usr/bin:/bin"
 export LD_LIBRARY_PATH="$GE/lib:$GE/lib64:/usr/lib/x86_64-linux-gnu"
 export WINEDLLPATH="$GE/lib64/wine:$GE/lib/wine"
 export WINEDEBUG=-all
-# The assemblies under test ride load the same way they do for the game:
-# Lutris pins MONO_PATH to a Z: path, wine-mono's loader wants a Windows
-# form, and the host's unix form gets rewritten to a nonsense folder inside
-# the mapped drive.
+# The assemblies under test use a Windows-form MONO_PATH, as wine-mono expects;
+# a host Unix path is rewritten to a nonsense folder inside the mapped drive.
 export MONO_PATH="Z:$PWD/build"
 
 python3 fakehelper.py --port "$PORT" --slow connect:3000 >/tmp/fakeserve-$PORT.log 2>&1 &

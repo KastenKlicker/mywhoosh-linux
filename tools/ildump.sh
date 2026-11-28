@@ -11,9 +11,9 @@ cd "$(dirname "$0")"
 
 GAME_LIBS="${GAME_LIBS:-$HOME/Games/mywhoosh/drive_c/MyWhoosh/MyWhoosh/Binaries/Win64}"
 export WINEPREFIX="${WINEPREFIX:-$HOME/Games/mywhoosh}"
-# Lutris' own Wine, since that is what created the prefix; any Wine that runs
+# Bottles' own Wine, since that is what created the prefix; any Wine that runs
 # the game will do.
-WINE="${WINE:-$(ls -d "$HOME"/.local/share/lutris/runners/wine/*/bin/wine 2>/dev/null | tail -1)}"
+WINE="${WINE:-$(ls -d "$HOME"/.local/share/bottles/runners/wine/*/bin/wine "$HOME"/.var/app/com.usebottles.bottles/data/bottles/runners/wine/*/bin/wine 2>/dev/null | tail -1)}"
 [ -x "$WINE" ] || WINE=wine
 
 [ -f ILDump.exe ] || mcs -out:ILDump.exe ILDump.cs

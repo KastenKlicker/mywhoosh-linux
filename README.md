@@ -5,7 +5,7 @@ you ride a smart trainer at home and it puts you in a virtual world, alone or in
 a race with other people.
 
 It ships for Windows, macOS, iOS and Android — but not Linux. This repository
-installs it on Linux with [Lutris](https://lutris.net/) and
+installs it on Linux with [Bottles](https://usebottles.com/) and
 [Wine](https://www.winehq.org/), **and connects your Bluetooth sensors to it**
 through your computer's own Bluetooth adapter or through the **MyWhoosh Link**
 companion app.
@@ -14,7 +14,7 @@ companion app.
 
 ## Before you start
 
-- A 64-bit Linux system with [Lutris](https://lutris.net/downloads/) installed
+- A 64-bit Linux system with [Bottles](https://usebottles.com/) installed
 - `python3`
 - Working Bluetooth: if `bluetoothctl scan on` shows your trainer when you
   pedal, you are ready
@@ -22,57 +22,51 @@ companion app.
 The install checks all of this at the end and tells you exactly what is missing,
 so you do not have to get it right in advance.
 
-> **Flatpak Lutris users:** the Flatpak sandbox cannot reach Bluetooth, so the
-> Bluetooth helper is run on your host system instead. That works, but your
-> *host* then needs two Python packages: `python3-dbus` and `python3-gi` on
-> Debian/Ubuntu, `python3-dbus` and `python3-gobject` on Fedora, `python-dbus`
-> and `python-gobject` on Arch. A distro package of Lutris already depends on
-> both, so this only applies to the Flatpak.
+> **Flathub Bottles users:** the Flatpak sandbox cannot reach Bluetooth
+> directly. See [`bottles/README.md`](bottles/README.md) for the one-time host
+> access permission; the helper then runs on your host. The host needs
+> `python3-dbus` and `python3-gi` on Debian/Ubuntu, `python3-dbus` and
+> `python3-gobject` on Fedora, or `python-dbus` and `python-gobject` on Arch.
 
 ---
 
 ## Install
 
-There is nothing to clone. Pick your edition and run one command:
+Add this project's Bottles installer feed once, then choose your edition:
 
-**MyWhoosh**
+1. In Bottles, open **Preferences → Personal Installers** and set the URL to
+   `https://raw.githubusercontent.com/KastenKlicker/mywhoosh-linux/main/bottles`.
+2. Create a 64-bit Gaming bottle, open **Install Programs**, and select the
+   edition you want.
 
-```bash
-lutris -i https://github.com/Dj0ulo/mywhoosh-linux/releases/latest/download/mywhoosh.yml
-```
+Choose **MyWhoosh** or **MyWhoosh HD** — the same game with higher-resolution
+assets and a separate install. Use a separate bottle for each edition.
 
-**MyWhoosh HD** — the same game with higher-resolution assets, and a separate
-install:
+Bottles then does everything itself:
 
-```bash
-lutris -i https://github.com/Dj0ulo/mywhoosh-linux/releases/latest/download/mywhoosh-hd.yml
-```
-
-Lutris then does everything itself:
-
-1. creates a 64-bit Wine prefix,
+1. installs into the selected 64-bit Wine prefix,
 2. adds the Bluetooth support to the prefix and puts the Linux-side helper and
-   the game updater next to the game,
+   the game updater beside the prefix's game directory,
 3. downloads the MyWhoosh package straight from the Microsoft Store and
    installs it into the prefix, in the same progress window as later updates,
 4. wires the helper to start and stop with the game, and checks your setup.
 
-Installing both editions side by side is fine — they are separate games in
-Lutris, with separate prefixes.
+The custom installers live in [`bottles/`](bottles/README.md); see that guide
+for troubleshooting and development.
 
 ## Play
 
-Launch it from Lutris like any other game. The Bluetooth helper starts with it
+Launch it from Bottles like any other game. The Bluetooth helper starts with it
 and stops when you quit; there is nothing to run by hand.
 
 MyWhoosh refuses to start once a newer version is out, so each launch first asks
 the Microsoft Store, which takes a fraction of a second. When there is an
 update, a progress window appears and the new version is downloaded and
-installed before the game starts — a few minutes, during which Lutris itself
-looks frozen. If the check or the download fails, or you cancel it, the
-installed version starts as it is, and an interrupted download picks up where
-it stopped at the next launch. To turn this off, set `MYWHOOSH_AUTO_UPDATE=0`
-in the game's environment variables (*Configure → System options*).
+installed before the game starts — a few minutes, during which the updater
+shows its own progress window. If the check or the download fails, or you
+cancel it, the installed version starts as it is, and an interrupted download
+picks up where it stopped at the next launch. To turn this off, set
+`MYWHOOSH_AUTO_UPDATE=0` in the program's environment variables in Bottles.
 
 ## Connect your trainer and sensors
 
@@ -114,7 +108,7 @@ they change.
 
 | Directory | What it is |
 |---|---|
-| [`lutris/`](lutris/README.md) | The Lutris installers, the script that runs the helper beside the game, and the game updater |
+| [`bottles/`](bottles/README.md) | Bottles installer feed, the script that runs the helper beside the game, and the game updater |
 | [`bleshim/`](bleshim/README.md) | The Bluetooth support: the library the game loads, plus the Linux helper that speaks to BlueZ |
 | [`exportshim/`](exportshim/README.md) | Four game entry points Wine's .NET runtime cannot handle, replaced in memory |
 | [`winmd/`](winmd/README.md) | The same library with Bluetooth switched off — what the game needs just to start |

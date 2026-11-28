@@ -21,7 +21,7 @@ DOS stub. A patched game starts and looks healthy, but its connectivity DLL is
 never loaded, so no sensor can ever arrive over Bluetooth.
 [`../winmd/README.md`](../winmd/README.md) has the measurements.
 
-So the Lutris installers leave the DLL alone and add the missing pieces to the
+So the Bottles installers leave the DLL alone and add the missing pieces to the
 Wine prefix instead. Nothing in the install path runs this script.
 
 ## Using it anyway

@@ -10,14 +10,13 @@ computer's **own** Bluetooth adapter, through BlueZ — the Linux Bluetooth stac
 No phone, no LAN, no pretending. Your trainer pairs in the game's normal device
 screen and streams power and cadence; a heart-rate strap pairs beside it.
 
-**Installing it** takes one command and is described in the
-[top-level README](../README.md): the Lutris installer puts all of this in place
-and starts the helper alongside the game. The rest of this file is for working
-on the code.
+**Installing it** is described in the [top-level README](../README.md): the
+Bottles installer puts all of this in place and starts the helper alongside
+the game. The rest of this file is for working on the code.
 
 ## Quick start (by hand)
 
-On a fresh machine, use the Lutris installer instead — it does all of this and
+On a fresh machine, use the Bottles installer instead — it does all of this and
 wires the helper to the game. This is the development loop.
 
 You need Python 3 with `dbus-python` and `PyGObject`, a working BlueZ (if
@@ -67,8 +66,8 @@ Three pieces, in the order the game meets them.
 **1. A managed assembly the game loads instead of WinRT.** MyWhoosh's
 `WindowsConnectivity.dll` references an assembly called `Windows`, which on
 Windows is the WinRT metadata file. Mono resolves that reference *by simple
-name*, and searches `MONO_PATH` first — the Lutris installer points that at
-`$GAMEDIR/bleshim`. So a plain .NET assembly named `Windows.dll` sitting there
+name*, and searches `MONO_PATH` first — the Bottles installer points that at the support directory
+beside the game directory. So a plain .NET assembly named `Windows.dll` sitting there
 satisfies it, and the
 game's calls — `BluetoothLEAdvertisementWatcher.Start`, `ReadValueAsync`,
 `ValueChanged` — land in ordinary C# we wrote. That is `src/Windows.cs`, and it
@@ -98,7 +97,7 @@ MyWhoosh                                        (the game)
 WindowsConnectivity.dll                         (untouched — the game hashes it)
    │                          ▲
    ▼                          │ four exports replaced in memory
-Windows.dll  ── src/ ──►  MyWhooshShim.dll      (both in the prefix's mono tree)
+Windows.dll  ── src/ ──►  MyWhooshShim.dll      (loaded from the support directory)
    │
    │  one JSON line per message, 127.0.0.1:27019
    ▼
@@ -107,7 +106,7 @@ blehelper.py  ──►  BlueZ (D-Bus)  ──►  your Bluetooth adapter
 
 ## What else the prefix needs
 
-- **wine-mono**, from the runner or installed into the prefix — the Lutris
+- **wine-mono**, from the runner or installed into the prefix — the Bottles
   install works with either, through `MONO_PATH`. `install.sh` below writes
   into the prefix's own tree, so it needs the second: a prefix whose runner
   keeps wine-mono in its own directory has no tree to write to. The stock build
@@ -142,7 +141,7 @@ on the shim.
 | The game reports Bluetooth off | The helper is not reachable, or the adapter is off (`bluetoothctl power on`) |
 | Game exits at startup with `COMException` | A `"Bonjour Service"` is running in the prefix, so the game took the Bonjour path. `./install.sh --verify` |
 | The device list crashes on first poll | `../exportshim/` is not installed |
-| Lutris is a Flatpak and there is no adapter | The sandbox cannot reach BlueZ; the helper is run on the host instead, and the host needs `dbus-python` and `PyGObject`. `../lutris/README.md` has the detail |
+| Bottles is a Flatpak and there is no adapter | The sandbox cannot reach BlueZ; grant host spawning as described in `../bottles/README.md`. The host needs `dbus-python` and `PyGObject` |
 
 The log is the diagnostic tool. Every layer writes to it with its own tag —
 `[blehelper]`, `[bleshim]`, `[exportshim]` — so you can see how far a request
@@ -152,7 +151,7 @@ got.
 
 The helper defaults to the sole powered BlueZ adapter, including names such as
 `hci5`. With several powered adapters it keeps `hci0` if that is one of them;
-otherwise select one using `--adapter hciN` or Lutris' `MYWHOOSH_BLE_ADAPTER`
+otherwise select one using `--adapter hciN` or the Bottles program's `MYWHOOSH_BLE_ADAPTER`
 environment variable. Check selection without
 starting a scan or connecting to a sensor:
 
@@ -162,8 +161,8 @@ python3 bleshim/blehelper.py --check-adapter
 
 Run these examples from the repository root. An installed release has
 `blehelper.py` under `<installation>/bleshim/` instead. Source changes take effect
-only in a build/deployment using them; the Lutris installer still downloads its
-pinned release.
+only in a build/deployment using them; the Bottles installer still downloads
+its pinned release.
 
 If no sensors appear, close MyWhoosh and other trainer apps, wake the trainer,
 and check Linux discovery directly:
@@ -219,7 +218,7 @@ Without any hardware, `./regression.sh` runs the automated scenarios against
 `fakehelper.py` (`--stub`, `--stub --slow-radios`, `--thin`; `--quiescence`
 uses the real helper but no device). `./winetest.sh` runs the `--thin` walk under
 the prefix's wine-mono; it looks for GE-Proton, so point `GE=` at another wine
-(for example `GE=/opt/wine-staging`) if that is what Lutris uses. Both exit 0
+(for example `GE=/opt/wine-staging`) if that is what Bottles uses. Both exit 0
 only if every assertion held.
 
 Run them under wine-mono as well as the host's Mono — the two runtimes disagree

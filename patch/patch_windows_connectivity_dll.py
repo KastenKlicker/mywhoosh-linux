@@ -295,6 +295,6 @@ if __name__ == "__main__":
         print("Usage: python patch_windows_connectivity_dll.py "
               "<WindowsConnectivity.dll path>")
         exit(1)
-    # Always exit 0: a failed patch must not abort the Lutris install script,
+    # Always exit 0: a failed patch must not abort an installer script,
     # the warning above is enough to diagnose it.
     patch_windows_connectivity_dll(sys.argv[1])
