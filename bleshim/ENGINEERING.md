@@ -183,11 +183,11 @@ Inside `blehelper.py`, two threads:
   this split, one `Device1.Connect()` stalled radio polls, scans and
   notifications for its whole duration.
 
-Both threads use the same `dbus.SystemBus()` connection (dbus-python shares
-it). That is also what lets either thread stop a discovery the other started:
-BlueZ ties a discovery to the D-Bus client that began it. Whether one is running
-is a single flag, `Server.scanning`, behind a lock; the `Bluez` methods keep no
-scan state of their own.
+Both threads use GIO's thread-safe system-bus connection. That is also what lets
+either thread stop a discovery the other started: BlueZ ties a discovery to the
+D-Bus client that began it. Whether one is running is a single flag,
+`Server.scanning`, behind a lock; the `Bluez` methods keep no scan state of
+their own.
 
 **Retries rest.** The game retries a failed device every 5 s for as long as
 Bluetooth is on (`BluetoothSensor::DidFailToCreateBluetoothDevice`:
@@ -273,8 +273,10 @@ So that is all that is done, and none of it touches Bonjour:
 
 - `blehelper.py`'s `browse` op runs an Avahi `ServiceBrowser` for the type and
   sends each resolved instance as a `service` event (name, host, IPv4 address,
-  port, TXT), and `service_lost` once it is gone from every interface. Avahi is
-  on the same system bus as BlueZ, so nothing new is needed.
+  port, TXT), and `service_lost` once it is gone from every interface. Flatpak
+  Bottles needs the separate `org.freedesktop.Avahi` system-bus permission, in
+  addition to BlueZ's `org.bluez`; both are documented in
+  `../bottles/README.md`.
 - `src/OpenBike.cs` asks for that browse and, for each `service`, builds the
   `FOpenBikeDataStruct` `ServiceResolved` would have built and invokes the
   game's own `OpenBikeDataCallback` with it, once per name per scan, as the
@@ -333,13 +335,11 @@ ride. Two things only that shows:
 - whether the game, freshly installed and never patched, reaches the sensor
   screen.
 
-**The Flatpak path is reasoned, not ridden.** Bottles' Flatpak has no
-`--system-talk-name=org.bluez`; the installer helper therefore uses
-`flatpak-spawn --host` when `/.flatpak-info` exists. The user must grant access
-to `org.freedesktop.Flatpak` as documented in `../bottles/README.md`. The
-helper is started with `--watch-bus` so killing the `flatpak-spawn` in the
-pidfile takes the host process with it. This was exercised against a stand-in
-`flatpak-spawn`, not a real sandbox.
+**The Flatpak path is reasoned, not ridden.** The helper now uses PyGObject's
+GIO D-Bus client from inside Bottles, with only `org.bluez` and
+`org.freedesktop.Avahi` granted on the system bus, as documented in
+`../bottles/README.md`. It no longer uses `flatpak-spawn`; the live BlueZ and
+OpenBikeControl paths still need verification inside the Flathub sandbox.
 
 **Users install a release, not this tree.** `../dist.sh` builds `src/` and
 `../exportshim/`, packs them with `blehelper.py` and `../bottles/mywhoosh-ble.sh`

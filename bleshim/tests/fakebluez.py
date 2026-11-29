@@ -1,14 +1,12 @@
 """A BlueZ object tree in memory, reachable the way blehelper reaches BlueZ.
 
 `FakeBluez.tree` is what GetManagedObjects answers.  Method calls made through
-`dbus.Interface(bus.get_object(...), iface)` land in `calls` as
+`blehelper.Interface(bus.get_object(...), iface)` land in `calls` as
 (path, method) and can be made to fail per path with `fail`.
 """
 import importlib.util
 from pathlib import Path
 from unittest.mock import Mock
-
-import dbus
 
 spec = importlib.util.spec_from_file_location("blehelper", Path(__file__).resolve().parents[1] / "blehelper.py")
 helper = importlib.util.module_from_spec(spec)
@@ -21,7 +19,7 @@ BODY_LOCATION = "00002a38-0000-1000-8000-00805f9b34fb"
 
 
 def dbus_error(name):
-    return dbus.exceptions.DBusException(name.rsplit(".", 1)[-1], name=name)
+    return helper.DBusException(name.rsplit(".", 1)[-1], name=name)
 
 
 class FakeBluez:

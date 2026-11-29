@@ -22,14 +22,11 @@ companion app.
 The install checks all of this at the end and tells you exactly what is missing,
 so you do not have to get it right in advance.
 
-> **Flathub Bottles users — Bluetooth permission required:** the Flatpak
-> sandbox cannot reach Bluetooth directly. The easiest way to grant the
-> required host permission is **[Flatseal](https://flathub.org/apps/com.github.tchx84.Flatseal)**
-> (select Bottles, then allow `org.freedesktop.Flatpak` under **Session Bus →
-> Talk**). Restart Bottles completely after changing it. The host also needs
-> `python3-dbus` and `python3-gi` on Debian/Ubuntu, `python3-dbus` and
-> `python3-gobject` on Fedora, or `python-dbus` and `python-gobject` on Arch.
-> The equivalent terminal command and full steps are in
+> **Flathub Bottles users:** grant Bottles the narrow system-bus permissions
+> for Bluetooth and OpenBikeControl using **[Flatseal](https://flathub.org/apps/com.github.tchx84.Flatseal)**
+> (System Bus → Talk: `org.bluez` and `org.freedesktop.Avahi`). The helper
+> stays inside the sandbox; it does not use `flatpak-spawn`. Full steps and the
+> CLI alternative are in
 > [`bottles/README.md`](bottles/README.md).
 
 ---

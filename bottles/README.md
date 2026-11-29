@@ -24,22 +24,29 @@ each edition in its own bottle. The updater runs automatically before each
 launch and restores the shim files after an update; set
 `MYWHOOSH_AUTO_UPDATE=0` in that program's environment to disable it.
 
-## Flathub Bluetooth permission
+## Flathub Bluetooth and OpenBikeControl permissions
 
-The helper needs host `python3`, `dbus-python` and PyGObject. Flathub Bottles
-cannot access BlueZ directly; it must be allowed to start the helper on the
-host. **We recommend granting this with Flatseal**:
+The helper runs **inside Bottles' sandbox** and talks to the host BlueZ and
+Avahi services over the system D-Bus. It does not use `flatpak-spawn` or execute
+commands on the host. **We recommend granting the two narrow service
+permissions with Flatseal**:
 
 1. Install and open [Flatseal](https://flathub.org/apps/com.github.tchx84.Flatseal).
 2. Select **Bottles** in the application list.
-3. Find **Session Bus → Talk** and add/enable `org.freedesktop.Flatpak`.
+3. Under **System Bus → Talk**, add `org.bluez` and
+   `org.freedesktop.Avahi`.
 4. Fully quit and restart Bottles.
 
-This grants Bottles only the host-command interface it needs. If you prefer the
-terminal, the equivalent command is:
+`org.bluez` provides Bluetooth Low Energy scanning and GATT access. Avahi's
+`org.freedesktop.Avahi` service browses `_openbikecontrol._tcp` for OpenBikeControl
+network controllers; this is separate from Bluetooth. These grants do not
+permit general host-command execution. The equivalent terminal command is:
 
 ```sh
-flatpak override --user --talk-name=org.freedesktop.Flatpak com.usebottles.bottles
+flatpak override --user \
+  --system-talk-name=org.bluez \
+  --system-talk-name=org.freedesktop.Avahi \
+  com.usebottles.bottles
 ```
 
 It is normal for this command to print nothing. You can verify it with:
@@ -49,17 +56,18 @@ flatpak override --user --show com.usebottles.bottles
 ```
 
 The Flathub app already shares the network namespace. If the permission is
-missing, the game still launches, but Bluetooth sensors will not be found.
-Install the host Python packages if the launch log reports they are missing:
-`python3-dbus` and `python3-gi` on Debian/Ubuntu, `python3-dbus` and
-`python3-gobject` on Fedora, or `python-dbus` and `python-gobject` on Arch.
+missing, the game still launches, but Bluetooth sensors or OpenBikeControl
+controllers will not be found. The Flathub Bottles runtime includes Python and
+PyGObject/GIO. For non-Flatpak Bottles, install Python 3 and PyGObject if
+missing: `python3-gi` on Debian/Ubuntu, `python3-gobject` on Fedora, or
+`python-gobject` on Arch.
 
 ## Updating an existing installation
 
 Installations made with the original `v0.2.0` helper may show an obsolete
 `MONO_PATH` warning that mentions Lutris. Bluetooth can still work; the warning
 comes from the old helper script in the bottle. After downloading the new
-`mywhoosh-bleshim-v0.3.0.tar.gz` release archive, close the game and Bottles,
+`mywhoosh-bleshim-v0.3.1.tar.gz` release archive, close the game and Bottles,
 then extract the archive contents over the bottle's
 `drive_c/MyWhooshSupport` directory, allowing the existing helper files to be
 replaced. This updates the helper without reinstalling the game.

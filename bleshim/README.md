@@ -19,9 +19,9 @@ the game. The rest of this file is for working on the code.
 On a fresh machine, use the Bottles installer instead — it does all of this and
 wires the helper to the game. This is the development loop.
 
-You need Python 3 with `dbus-python` and `PyGObject`, a working BlueZ (if
-`bluetoothctl scan on` shows your trainer, you are fine), Mono's `mcs` compiler
-to build, and a Wine prefix with MyWhoosh already installed.
+You need Python 3 with PyGObject/GIO, a working BlueZ (if `bluetoothctl scan on`
+shows your trainer, you are fine), Mono's `mcs` compiler to build, and a Wine
+prefix with MyWhoosh already installed.
 
 ```sh
 ./build.sh                                   # two .NET assemblies into build/
@@ -143,7 +143,8 @@ on the shim.
 | The game reports Bluetooth off | The helper is not reachable, or the adapter is off (`bluetoothctl power on`) |
 | Game exits at startup with `COMException` | A `"Bonjour Service"` is running in the prefix, so the game took the Bonjour path. `./install.sh --verify` |
 | The device list crashes on first poll | `../exportshim/` is not installed |
-| Bottles is a Flatpak and there is no adapter | The sandbox cannot reach BlueZ; grant host spawning as described in `../bottles/README.md`. The host needs `dbus-python` and `PyGObject` |
+| Bottles is a Flatpak and the adapter is missing | Grant the `org.bluez` System Bus permission in Flatseal as described in `../bottles/README.md`; the helper remains inside the sandbox |
+| OpenBikeControl controllers are missing in Flatpak Bottles | Grant `org.freedesktop.Avahi` under System Bus → Talk; this is separate from Bluetooth |
 
 The log is the diagnostic tool. Every layer writes to it with its own tag —
 `[blehelper]`, `[bleshim]`, `[exportshim]` — so you can see how far a request
@@ -180,9 +181,9 @@ can scan without a restart. A reset can also change its index (`hci0` becoming
 `hci5`); then close the game and relaunch so the powered adapter is selected again. The launcher
 does not reset the adapter automatically during a ride.
 
-Regression tests for adapter selection, disappearing controllers, D-Bus filter
+Regression tests for adapter selection, disappearing controllers, GIO D-Bus
 marshalling and scan diagnostics run without Bluetooth hardware (Python
-`dbus-python` and `PyGObject` are required):
+PyGObject with GIO is required):
 
 ```sh
 python3 -m unittest discover -s bleshim/tests -v

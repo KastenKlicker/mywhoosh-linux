@@ -6,9 +6,6 @@ from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 
-import dbus
-import dbus.lowlevel
-
 spec = importlib.util.spec_from_file_location("blehelper", Path(__file__).resolve().parents[1] / "blehelper.py")
 helper = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(helper)
@@ -59,17 +56,13 @@ class DiscoveryTests(unittest.TestCase):
         self.bluez.om.GetManagedObjects.return_value = adapter("hci5")
 
     def test_filter_marshals_without_introspection(self):
-        proxy = Mock()
-        def set_filter(options, **kwargs):
-            message = dbus.lowlevel.MethodCallMessage(helper.BLUEZ, "/org/bluez/hci5",
-                                                      helper.ADAPTER_IFACE, "SetDiscoveryFilter")
-            message.append(options, **kwargs)
-            self.assertEqual(str(message.get_signature()), "a{sv}")
-            self.assertTrue(message.get_args_list()[0]["DuplicateData"])
-        proxy.SetDiscoveryFilter.side_effect = set_filter
-        with patch.object(self.bluez, "adapter", return_value=proxy):
-            self.bluez.start_scan()
-        proxy.StartDiscovery.assert_called_once()
+        parameters = helper._method_parameters(
+            helper.METHOD_SIGNATURES[(helper.ADAPTER_IFACE, "SetDiscoveryFilter")],
+            ({"Transport": "le", "DuplicateData": True},))
+        self.assertEqual(parameters.get_type_string(), "(a{sv})")
+        options = parameters.unpack()[0]
+        self.assertEqual(options["Transport"], "le")
+        self.assertTrue(options["DuplicateData"])
 
     def test_vanished_adapter_returns_protocol_error(self):
         self.bluez.om.GetManagedObjects.return_value = {}
@@ -84,7 +77,7 @@ class DiscoveryTests(unittest.TestCase):
 
     def test_reset_during_filter_returns_error_without_starting_scan(self):
         proxy = Mock()
-        proxy.SetDiscoveryFilter.side_effect = dbus.exceptions.DBusException(
+        proxy.SetDiscoveryFilter.side_effect = helper.DBusException(
             "adapter removed", name="org.freedesktop.DBus.Error.UnknownObject")
         proxy.StartDiscovery.side_effect = proxy.SetDiscoveryFilter.side_effect
         server = helper.Server(self.bluez, 0)

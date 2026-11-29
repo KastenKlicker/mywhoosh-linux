@@ -4,8 +4,6 @@ from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 
-import dbus
-
 spec = importlib.util.spec_from_file_location("blehelper", Path(__file__).resolve().parents[1] / "blehelper.py")
 helper = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(helper)
@@ -35,21 +33,21 @@ class ZeroconfTests(unittest.TestCase):
         self.bus = FakeBus()
         self.posted = []
         self.server = Mock()
-        self.server.ServiceBrowserNew.return_value = dbus.ObjectPath(BROWSER)
+        self.server.ServiceBrowserNew.return_value = BROWSER
         self.browser = Mock()
         self.zc = helper.Zeroconf(self.bus, self.posted.append)
 
         def interface(obj, iface):
             return self.server if iface == helper.Zeroconf.SERVER_IFACE else self.browser
-        patcher = patch.object(helper.dbus, "Interface", side_effect=interface)
+        patcher = patch.object(helper, "Interface", side_effect=interface)
         patcher.start()
         self.addCleanup(patcher.stop)
 
     def resolve_with(self, address="192.168.1.20", port=36867, host="bikecontrol-217e.local"):
         def call(*args, reply_handler, error_handler):
-            txt = [dbus.Array([dbus.Byte(b) for b in b"version=1"])]
+            txt = [list(b"version=1")]
             reply_handler(args[0], args[1], args[2], args[3], args[4],
-                          host, 0, address, dbus.UInt16(port), txt, 0)
+                          host, 0, address, port, txt, 0)
         self.server.ResolveService.side_effect = call
 
     def test_browse_creates_one_ipv4_browser(self):
@@ -124,12 +122,12 @@ class ZeroconfTests(unittest.TestCase):
         self.bus.fire("ItemNew", 2, 0, "BikeControl", OBC, "local", 0)
         self.bus.fire("ItemRemove", 2, 0, "BikeControl", OBC, "local", 0)
         args, reply = pending[0]
-        reply(*args[:5], "bikecontrol-217e.local", 0, "192.168.1.20", dbus.UInt16(36867), [], 0)
+        reply(*args[:5], "bikecontrol-217e.local", 0, "192.168.1.20", 36867, [], 0)
         self.assertEqual(self.posted, [])
         self.assertEqual(self.zc.resolved, {})
 
     def test_missing_avahi_is_a_plain_error(self):
-        err = dbus.DBusException("no avahi", name="org.freedesktop.DBus.Error.ServiceUnknown")
+        err = helper.DBusException("no avahi", name="org.freedesktop.DBus.Error.ServiceUnknown")
         self.server.ServiceBrowserNew.side_effect = err
         with self.assertRaisesRegex(helper.BleError, "avahi-daemon is not running"):
             self.zc.browse(OBC)
