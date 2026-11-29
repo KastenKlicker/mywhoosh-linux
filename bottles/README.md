@@ -67,7 +67,7 @@ missing: `python3-gi` on Debian/Ubuntu, `python3-gobject` on Fedora, or
 Installations made with the original `v0.2.0` helper may show an obsolete
 `MONO_PATH` warning that mentions Lutris. Bluetooth can still work; the warning
 comes from the old helper script in the bottle. After downloading the new
-`mywhoosh-bleshim-v0.3.1.tar.gz` release archive, close the game and Bottles,
+`mywhoosh-bleshim-v0.3.2.tar.gz` release archive, close the game and Bottles,
 then extract the archive contents over the bottle's
 `drive_c/MyWhooshSupport` directory, allowing the existing helper files to be
 replaced. This updates the helper without reinstalling the game.
