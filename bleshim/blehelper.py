@@ -160,7 +160,7 @@ METHOD_SIGNATURES = {
 
 def _variant(signature, value):
     if signature == "a{sv}":
-        return {key: _variant("v", item) for key, item in value.items()}
+        return {key: _variant("v", item).get_variant() for key, item in value.items()}
     if signature == "v":
         if isinstance(value, bool):
             signature = "b"
