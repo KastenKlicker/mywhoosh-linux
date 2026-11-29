@@ -26,7 +26,7 @@ Steps:
   - action: run_script
     script: |
       set -eu
-      shim_release=v0.3.1
+      shim_release=v0.3.2
       support="!bottle_drive/MyWhooshSupport"
       cache="$HOME/.cache/mywhoosh"
       archive="$cache/mywhoosh-bleshim-$shim_release.tar.gz"
