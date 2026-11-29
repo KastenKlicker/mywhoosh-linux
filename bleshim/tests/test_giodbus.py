@@ -30,6 +30,29 @@ class GioDBusTests(unittest.TestCase):
         self.assertEqual(params.get_type_string(), "(a{sv})")
         options = params.unpack()[0]
         self.assertEqual(options, {"Transport": "le", "DuplicateData": True})
+        entries = params.get_child_value(0)
+        values = {
+            entry.get_child_value(0).get_string():
+                entry.get_child_value(1).get_variant()
+            for entry in (entries.get_child_value(i) for i in range(entries.n_children()))
+        }
+        self.assertEqual(values["Transport"].get_type_string(), "s")
+        self.assertEqual(values["DuplicateData"].get_type_string(), "b")
+
+    def test_bluez_write_value_uses_byte_array_and_string_option(self):
+        self.bus.connection.call_sync.return_value = None
+        characteristic = helper.Interface(
+            self.bus.get_object(helper.BLUEZ, "/characteristic"),
+            helper.CHAR_IFACE)
+        characteristic.WriteValue([0x00, 0x01], {"type": "request"})
+
+        params = self.bus.connection.call_sync.call_args.args[4]
+        self.assertEqual(params.get_type_string(), "(aya{sv})")
+        self.assertEqual(params.unpack(), ([0, 1], {"type": "request"}))
+        options = params.get_child_value(1)
+        type_value = options.get_child_value(0).get_child_value(1).get_variant()
+        self.assertEqual(type_value.get_type_string(), "s")
+        self.assertEqual(type_value.get_string(), "request")
 
     def test_get_managed_objects_unpacks_variant_values(self):
         tree = {"/org/bluez/hci0": {
