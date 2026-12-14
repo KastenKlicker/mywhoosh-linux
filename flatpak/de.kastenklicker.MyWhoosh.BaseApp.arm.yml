@@ -89,6 +89,15 @@ modules:
     buildsystem: simple
     build-options:
       append-path: /app/llvm-mingw/bin
+      # The SDK's default hardening flags (-fstack-protector-strong,
+      # -Wl,-z,relro,-z,now, --as-needed, ...) are Linux-specific and break
+      # lld's Windows (arm64ec) link ("lld: error: unknown argument: -z").
+      # Clear them for this cross-compile; -DCMAKE_BUILD_TYPE=Release below
+      # still applies -O3 -DNDEBUG to the JIT.
+      cflags: ""
+      cxxflags: ""
+      cppflags: ""
+      ldflags: ""
     build-commands:
       - cmake -GNinja -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=Data/CMake/toolchain_mingw.cmake -DCMAKE_INSTALL_PREFIX=/app -DCMAKE_INSTALL_LIBDIR=lib/wine/aarch64-windows -DENABLE_LTO=False -DMINGW_TRIPLE=arm64ec-w64-mingw32 -DBUILD_TESTING=False -DENABLE_JEMALLOC_GLIBC_ALLOC=False
       - ninja -C build
