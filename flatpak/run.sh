@@ -152,9 +152,15 @@ for f in /app/mywhoosh/bleshim/*; do
 done
 sys32="$WINEPREFIX/drive_c/windows/system32"
 wow64="$WINEPREFIX/drive_c/windows/syswow64"
+# DXVK ships as plain x64 on amd64, but as ARM64X (arm64 + arm64ec in one
+# file) on aarch64, where the x86-64 game calls it as native ARM64 code.
+case "$(uname -m)" in
+    aarch64|arm64) dxvk_arch=arm64x ;;
+    *)             dxvk_arch=x64 ;;
+esac
 DXVK_DLLS="d3d8 d3d9 d3d10core d3d11 dxgi"
 for d in $DXVK_DLLS; do
-    sync_file "/app/mywhoosh/dxvk/x64/$d.dll" "$sys32/$d.dll"
+    sync_file "/app/mywhoosh/dxvk/$dxvk_arch/$d.dll" "$sys32/$d.dll"
     [ -d "$wow64" ] && sync_file "/app/mywhoosh/dxvk/x32/$d.dll" "$wow64/$d.dll"
 done
 overrides="${DXVK_DLLS// /,}=n,b"

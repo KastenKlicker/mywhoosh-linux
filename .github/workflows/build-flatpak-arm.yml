@@ -1,0 +1,77 @@
+# Build the MyWhoosh Flatpak for aarch64.  Unlike the x86_64 editions (which
+# install a Wine base app from ghcr.io), this is self-contained: it compiles
+# Wine (ARM64EC) + FEX + DXVK into the base app and the edition on top, in one
+# job, so iterating on the arm branch never depends on a published image.
+#
+# MyWhoosh is x86-64 Windows software; on aarch64 it runs through Wine's
+# ARM64EC support with FEX as the emulator (see
+# flatpak/de.kastenklicker.MyWhoosh.BaseApp.arm.yml).  The build is therefore
+# heavy (~1 h on a cold cache) and runs on a native arm64 runner.
+name: Build Flatpak (ARM)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [arm]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flatpak-arm-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  flatpak-arm:
+    name: Flatpak (aarch64)
+    runs-on: ubuntu-24.04-arm
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-26.08
+      options: --privileged
+      # An anonymous volume so the aarch64 runtimes that ship inside the image
+      # can be updated (flatpak/flatpak-github-actions#267).
+      volumes:
+        - /var/lib/flatpak
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # Wine + FEX are the slow part; cache the flatpak-builder state dir, keyed
+      # on the base-app manifest so they are recompiled only when it changes
+      # (a cache miss just means one ~1 h build).
+      - name: Restore the ARM build cache
+        uses: actions/cache/restore@v6
+        with:
+          path: .flatpak-builder
+          key: flatpak-builder-arm-${{ hashFiles('flatpak/de.kastenklicker.MyWhoosh.BaseApp.arm.yml') }}
+
+      # The container has no machine-id, so rofiles-fuse cannot spawn.  --install
+      # deploys the base app so the edition build below can resolve `base:`.
+      - name: Build and install the base app (Wine + FEX + DXVK)
+        run: |
+          flatpak-builder --repo=repo --disable-rofiles-fuse --install --install-deps-from=flathub \
+            --default-branch=master --arch=aarch64 \
+            --state-dir .flatpak-builder flatpak_app \
+            flatpak/de.kastenklicker.MyWhoosh.BaseApp.arm.yml
+
+      - name: Save the ARM build cache
+        uses: actions/cache/save@v6
+        with:
+          path: .flatpak-builder
+          key: flatpak-builder-arm-${{ hashFiles('flatpak/de.kastenklicker.MyWhoosh.BaseApp.arm.yml') }}
+
+      # The edition (standard only, not HD) is fast once Wine is installed; it
+      # builds on top of the base app just installed.
+      - name: Build MyWhoosh
+        run: |
+          flatpak-builder --force-clean --disable-rofiles-fuse --install --repo=repo \
+            --default-branch=master --arch=aarch64 \
+            --state-dir .flatpak-builder flatpak_app \
+            flatpak/de.kastenklicker.MyWhoosh.yml
+          flatpak build-bundle --arch=aarch64 repo MyWhoosh-arm64.flatpak de.kastenklicker.MyWhoosh
+
+      - name: Upload bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: MyWhoosh-arm64-flatpak
+          path: MyWhoosh-arm64.flatpak

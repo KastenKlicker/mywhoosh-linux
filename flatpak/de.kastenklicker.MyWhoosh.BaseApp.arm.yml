@@ -1,0 +1,118 @@
+id: de.kastenklicker.MyWhoosh.BaseApp
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+command: wine
+
+# The ARM64 counterpart of de.kastenklicker.MyWhoosh.BaseApp.yml.  MyWhoosh is
+# an x86-64 Windows app, so on aarch64 it runs through Wine's ARM64EC support:
+# Wine itself is built natively for aarch64, and only the game's x86-64 code is
+# emulated -- by FEX, exposed to Wine as the ARM64EC emulator DLL.  There is no
+# x86 rootfs and no emulation of Wine's own code, only of the app.
+#
+# Built entirely from source against the aarch64 SDK (there is no prebuilt
+# Flathub wine for aarch64 that would run x86-64 apps), exactly as the x86_64
+# base app builds wine-staging from source.
+#
+# The expensive piece is wine; a separate workflow (build-flatpak-arm.yml)
+# builds this manifest and the edition on top of it in one job, caching the
+# flatpak-builder state dir so Wine is recompiled only when this file changes.
+
+tags:
+  - org.freedesktop.BaseApp
+
+cleanup:
+  - /include
+  - /lib/pkgconfig
+  - /share/man
+  - /share/doc
+  - /llvm-mingw          # build-time toolchain only, never needed at runtime
+  - '*.a'
+  - '*.la'
+
+modules:
+  # llvm-mingw with ARM64EC support (the bylaws fork): GCC cannot build arm64ec,
+  # and the SDK's mingw-w64 extension is GCC-only.  Prebuilt for aarch64 Linux
+  # hosts; extracted under /app/llvm-mingw and put on PATH by the modules that
+  # follow.  It stays out of the final image (see /llvm-mingw above).
+  - name: llvm-mingw
+    buildsystem: simple
+    build-commands:
+      - mkdir -p ${FLATPAK_DEST}/llvm-mingw
+      - cp -a . ${FLATPAK_DEST}/llvm-mingw/
+    sources:
+      - type: archive
+        url: https://github.com/bylaws/llvm-mingw/releases/download/20250920/llvm-mingw-20250920-ucrt-ubuntu-22.04-aarch64.tar.xz
+        sha256: bce5cc755c613515fd44e1ee9523123d854103abae147571adb645450036274d
+        strip-components: 1
+
+  # Wine 12.0-rc2 as native aarch64 with ARM64EC.  --enable-archs=arm64ec,aarch64
+  # builds every PE module as ARM64X (aarch64 and arm64ec code in one file), so
+  # native ARM64 Windows programs run directly and x86-64 ones go through the
+  # emulator Wine loads for HKLM\Software\Microsoft\Wow64\amd64.  The Unix side
+  # (wine, wineserver, the .so libraries) is built with the SDK's own compiler;
+  # the PE side with llvm-mingw's clang (--with-mingw=clang).
+  - name: wine
+    buildsystem: simple
+    build-options:
+      append-path: /app/llvm-mingw/bin
+    build-commands:
+      - ./configure --prefix=/app --libdir=/app/lib --enable-archs=arm64ec,aarch64 --with-mingw=clang --disable-tests --disable-winemenubuilder
+      - make -j$FLATPAK_BUILDER_N_JOBS
+      - make install LDCONFIG=/bin/true UPDATE_DESKTOP_DATABASE=/bin/true INSTALL_PROGRAM_FLAGS=-s
+    sources:
+      - type: archive
+        url: https://dl.winehq.org/wine/source/12.0/wine-12.0-rc2.tar.xz
+        sha256: 0e4c8123a2ba8566712be857b0167d746fcb2a9c41d350163edb07f6d515f278
+        strip-components: 1
+
+  # Wine's own .NET runtime.  This is the x86_64 build (wine-mono ships only
+  # x86/x86_64), so its CLR runs under FEX exactly like the game's own .NET
+  # code.  Placed in the shared location so prefix creation neither downloads
+  # it nor asks.
+  - name: wine-mono
+    buildsystem: simple
+    build-commands:
+      - mkdir -p ${FLATPAK_DEST}/share/wine/mono
+      - cp -a wine-mono-11.3.0 ${FLATPAK_DEST}/share/wine/mono/
+    sources:
+      - type: archive
+        url: https://dl.winehq.org/wine/wine-mono/11.3.0/wine-mono-11.3.0-x86.tar.xz
+        sha256: 54a1b0111c3fe4b785eae688af94d27e64995707ad648b6fee8000381b80d298
+        strip-components: 0
+
+  # FEX, built as Wine's ARM64EC emulator.  The arm64ec mingw target yields
+  # libarm64ecfex.dll, which exports the x86-64 emulation interface Wine reads
+  # from the registry.  It is also installed under Wine's default emulator name
+  # (xtajit64.dll), so the stock registry value picks it up with no change.
+  - name: fex
+    buildsystem: simple
+    build-options:
+      append-path: /app/llvm-mingw/bin
+    build-commands:
+      - cmake -GNinja -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=Data/CMake/toolchain_mingw.cmake -DCMAKE_INSTALL_PREFIX=/app -DCMAKE_INSTALL_LIBDIR=lib/wine/aarch64-windows -DENABLE_LTO=False -DMINGW_TRIPLE=arm64ec-w64-mingw32 -DBUILD_TESTING=False -DENABLE_JEMALLOC_GLIBC_ALLOC=False
+      - ninja -C build
+      - cmake --install build
+      - cp /app/lib/wine/aarch64-windows/libarm64ecfex.dll /app/lib/wine/aarch64-windows/xtajit64.dll
+    sources:
+      - type: git
+        url: https://github.com/FEX-Emu/FEX.git
+        # tag FEX-2612.1
+        commit: 89de358992ff7d14a789010f320d067866d9697d
+
+  # DXVK as ARM64X DLLs, so the x86-64 game's D3D11 calls land in native ARM64
+  # code.  DXVK ships the build-arm64x.txt cross file; llvm-mingw supplies the
+  # arm64ec compiler it names.  run.sh copies these into the prefix's system32.
+  - name: dxvk
+    buildsystem: simple
+    build-options:
+      append-path: /app/llvm-mingw/bin
+    build-commands:
+      - meson setup . build --cross-file build-arm64x.txt --buildtype release --prefix /app/mywhoosh/dxvk --bindir arm64x --libdir arm64x --strip
+      - meson compile -C build
+      - meson install -C build
+    sources:
+      - type: git
+        url: https://github.com/doitsujin/dxvk.git
+        # tag v3.2.1
+        commit: 83247ae03db742faee609d31619a86dcdbfe0a3e
