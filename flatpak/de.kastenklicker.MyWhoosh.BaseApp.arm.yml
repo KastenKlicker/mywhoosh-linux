@@ -31,10 +31,13 @@ cleanup:
   - '*.la'
 
 modules:
-  # llvm-mingw with ARM64EC support (the bylaws fork): GCC cannot build arm64ec,
-  # and the SDK's mingw-w64 extension is GCC-only.  Prebuilt for aarch64 Linux
-  # hosts; extracted under /app/llvm-mingw and put on PATH by the modules that
-  # follow.  It stays out of the final image (see /llvm-mingw above).
+  # llvm-mingw with ARM64EC and ARM64X support (mstorsjo/llvm-mingw as of
+  # 2026): GCC cannot build arm64ec, and the SDK's mingw-w64 extension is
+  # GCC-only.  This release provides the arm64ec-w64-mingw32-* tools AND the
+  # -marm64x flag DXVK's ARM64X build needs (the older bylaws 20250920 fork
+  # built FEX's ARM64EC DLL but not DXVK's ARM64X DLLs).  Prebuilt for aarch64
+  # Linux hosts; extracted under /app/llvm-mingw and put on PATH by the modules
+  # that follow.  It stays out of the final image (see /llvm-mingw above).
   - name: llvm-mingw
     buildsystem: simple
     build-commands:
@@ -42,8 +45,8 @@ modules:
       - cp -a . ${FLATPAK_DEST}/llvm-mingw/
     sources:
       - type: archive
-        url: https://github.com/bylaws/llvm-mingw/releases/download/20250920/llvm-mingw-20250920-ucrt-ubuntu-22.04-aarch64.tar.xz
-        sha256: bce5cc755c613515fd44e1ee9523123d854103abae147571adb645450036274d
+        url: https://github.com/mstorsjo/llvm-mingw/releases/download/20261202/llvm-mingw-20261202-ucrt-ubuntu-22.04-aarch64.tar.xz
+        sha256: b2cf20bc5e8ca2a1c9a15b4d060ab8de51cde47df4c98dd3eb4e7fab755bf4b7
         strip-components: 1
 
   # Wine 12.0-rc2 as native aarch64 with ARM64EC.  --enable-archs=arm64ec,aarch64
