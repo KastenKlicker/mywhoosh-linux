@@ -69,10 +69,13 @@ modules:
         sha256: 0e4c8123a2ba8566712be857b0167d746fcb2a9c41d350163edb07f6d515f278
         strip-components: 1
 
-  # Wine's own .NET runtime.  This is the x86_64 build (wine-mono ships only
-  # x86/x86_64), so its CLR runs under FEX exactly like the game's own .NET
-  # code.  Placed in the shared location so prefix creation neither downloads
-  # it nor asks.
+  # Wine's own .NET runtime.  Wine compiled for aarch64 looks for
+  # libmono-2.0-arm64.dll, so this must be the arm64 build (11.3.0 added one:
+  # a native ARM64 Mono runtime plus ARM64EC support components).  The arm64
+  # tarball also carries the x86/x86_64 runtimes and native arm64 support
+  # tools (installinf-arm64.exe, ...), so the support MSI installs natively
+  # instead of under FEX.  Placed in the shared location so prefix creation
+  # neither downloads it nor asks.
   - name: wine-mono
     buildsystem: simple
     build-commands:
@@ -80,8 +83,8 @@ modules:
       - cp -a wine-mono-11.3.0 ${FLATPAK_DEST}/share/wine/mono/
     sources:
       - type: archive
-        url: https://dl.winehq.org/wine/wine-mono/11.3.0/wine-mono-11.3.0-x86.tar.xz
-        sha256: 54a1b0111c3fe4b785eae688af94d27e64995707ad648b6fee8000381b80d298
+        url: https://dl.winehq.org/wine/wine-mono/11.3.0/wine-mono-11.3.0-arm64.tar.xz
+        sha256: 227cbeef943c71d9bbcbd9d00ea026decbc4ecfb758346f13d2a34a7fd8ecfcf
         strip-components: 0
 
   # FEX, built as Wine's ARM64EC emulator.  The arm64ec mingw target yields
