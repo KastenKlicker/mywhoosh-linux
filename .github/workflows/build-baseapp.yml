@@ -45,14 +45,18 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Wine is the slow part; cache the flatpak-builder state dir, keyed on the
-      # base-app manifest so Wine is recompiled only when its pinned source
-      # changes (a cache miss just means one ~40 min build).
+      # Wine is the slow part.  Cache the flatpak-builder state dir under a
+      # STABLE key: flatpak-builder caches each module individually, so a
+      # wine-mono or DXVK change rebuilds only that module, never Wine.  Bump
+      # v1 -> v2 to force a clean rebuild.  The restore-keys prefix keeps the
+      # previous manifest-hash-keyed cache usable across this change.
       - name: Restore the Wine build cache
         uses: actions/cache/restore@v6
         with:
           path: .flatpak-builder
-          key: flatpak-builder-baseapp-${{ hashFiles('flatpak/de.kastenklicker.MyWhoosh.BaseApp.yml') }}
+          key: flatpak-builder-baseapp-freedesktop-26.08-v1
+          restore-keys: |
+            flatpak-builder-baseapp-
 
       # regctl is a single static binary (the freedesktop SDK container has no
       # package manager); it copies the OCI image layout flatpak emits.  The
@@ -76,7 +80,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: .flatpak-builder
-          key: flatpak-builder-baseapp-${{ hashFiles('flatpak/de.kastenklicker.MyWhoosh.BaseApp.yml') }}
+          key: flatpak-builder-baseapp-freedesktop-26.08-v1
 
       - name: Push the OCI image to ghcr.io
         run: |

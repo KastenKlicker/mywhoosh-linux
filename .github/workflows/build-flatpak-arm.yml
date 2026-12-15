@@ -36,14 +36,18 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Wine + FEX are the slow part; cache the flatpak-builder state dir, keyed
-      # on the base-app manifest so they are recompiled only when it changes
-      # (a cache miss just means one ~1 h build).
+      # Wine + FEX are the slow part.  Cache the flatpak-builder state dir under
+      # a STABLE key: flatpak-builder caches each module individually, so a
+      # wine-mono or DXVK change rebuilds only that module, never Wine.  Bump
+      # v1 -> v2 to force a clean rebuild.  The restore-keys prefix keeps the
+      # previous manifest-hash-keyed cache usable across this change.
       - name: Restore the ARM build cache
         uses: actions/cache/restore@v6
         with:
           path: .flatpak-builder
-          key: flatpak-builder-arm-${{ hashFiles('flatpak/de.kastenklicker.MyWhoosh.BaseApp.arm.yml') }}
+          key: flatpak-builder-arm-freedesktop-26.08-v1
+          restore-keys: |
+            flatpak-builder-arm-
 
       # The container has no machine-id, so rofiles-fuse cannot spawn.  --install
       # deploys the base app so the edition build below can resolve `base:`.
@@ -58,7 +62,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: .flatpak-builder
-          key: flatpak-builder-arm-${{ hashFiles('flatpak/de.kastenklicker.MyWhoosh.BaseApp.arm.yml') }}
+          key: flatpak-builder-arm-freedesktop-26.08-v1
 
       # The edition (standard only, not HD) is fast once Wine is installed; it
       # builds on top of the base app just installed.
