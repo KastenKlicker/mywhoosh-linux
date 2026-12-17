@@ -87,10 +87,15 @@ modules:
         sha256: 227cbeef943c71d9bbcbd9d00ea026decbc4ecfb758346f13d2a34a7fd8ecfcf
         strip-components: 0
 
-  # FEX, built as Wine's ARM64EC emulator.  The arm64ec mingw target yields
-  # libarm64ecfex.dll, which exports the x86-64 emulation interface Wine reads
-  # from the registry.  It is also installed under Wine's default emulator name
-  # (xtajit64.dll), so the stock registry value picks it up with no change.
+  # FEX, built as Wine's ARM64EC emulator.  Wine loads it as two halves, both
+  # built here:
+  #   - the arm64ec mingw target yields libarm64ecfex.dll (the PE half), which
+  #     exports the x86-64 emulation interface Wine reads from the registry.
+  #     It is also installed under Wine's default emulator name (xtajit64.dll),
+  #     so the stock registry value picks it up with no change.
+  #   - the native build of Source/Windows/UnixLib yields libarm64ecfex.so (the
+  #     unixlib half), which Wine's ntdll dlopen()s beside the DLL.  Without it
+  #     the DLL loads but the emulator never initialises, so no x86-64 code runs.
   - name: fex
     buildsystem: simple
     build-options:
@@ -105,6 +110,15 @@ modules:
       - ninja -C build
       - cmake --install build
       - cp /app/lib/wine/aarch64-windows/libarm64ecfex.dll /app/lib/wine/aarch64-windows/xtajit64.dll
+      # The unixlib half: FEX's standalone UnixLib project
+      # (Source/Windows/UnixLib), plain native C++.  It must use the SDK's own
+      # compiler, not llvm-mingw's -- whose unprefixed g++/c++ target Windows
+      # and would emit a PE, not an ELF -- so the configure runs with a clean
+      # PATH.  The SDK's Linux hardening flags are correct here (unlike the
+      # mingw link above) and stay in place.
+      - env PATH=/usr/bin:/usr/sbin:/bin cmake -GNinja -S Source/Windows/UnixLib -B build-unix -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/app -DCMAKE_INSTALL_LIBDIR=lib/wine/aarch64-unix
+      - ninja -C build-unix
+      - cmake --install build-unix
     sources:
       - type: git
         url: https://github.com/FEX-Emu/FEX.git
