@@ -133,6 +133,14 @@ modules:
   # DXVK as ARM64X DLLs, so the x86-64 game's D3D11 calls land in native ARM64
   # code.  DXVK ships the build-arm64x.txt cross file; llvm-mingw supplies the
   # arm64ec compiler it names.  run.sh copies these into the prefix's system32.
+  #
+  # DXVK's cross file builds with -march=armv8.2-a, which turns on LSE atomics
+  # (and other ARMv8.1/8.2 features) that the game host's Cortex-A72 cannot
+  # execute (EXCEPTION_ILLEGAL_INSTRUCTION in dxgi).  dxvk-armv8-a.patch lowers
+  # it to -march=armv8-a and adds -moutline-atomics so atomics go through runtime
+  # helpers that use LSE where available and LL/SC otherwise -- the
+  # design-intended ARM64EC layout.  A patch (rather than sed or -Dc_args) fails
+  # the build loudly if a future DXVK bump changes the cross file.
   - name: dxvk
     buildsystem: simple
     build-options:
@@ -146,3 +154,5 @@ modules:
         url: https://github.com/doitsujin/dxvk.git
         # tag v3.2.1
         commit: 83247ae03db742faee609d31619a86dcdbfe0a3e
+      - type: patch
+        path: dxvk-armv8-a.patch
