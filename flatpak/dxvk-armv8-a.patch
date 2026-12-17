@@ -1,0 +1,9 @@
+--- a/build-arm64x.txt
++++ b/build-arm64x.txt
+@@ -12,4 +12,4 @@
+-c_args = ['-march=armv8.2-a','-mtune=cortex-x3','-marm64x']
+-cpp_args = ['-march=armv8.2-a','-mtune=cortex-x3','-marm64x']
++c_args = ['-march=armv8-a','-mtune=cortex-x3','-marm64x','-moutline-atomics']
++cpp_args = ['-march=armv8-a','-mtune=cortex-x3','-marm64x','-moutline-atomics']
+ c_link_args = ['-marm64x']
+ cpp_link_args = ['-marm64x']
