@@ -106,7 +106,12 @@ modules:
       # lld's Windows (arm64ec) link ("lld: error: unknown argument: -z").
       # Emptying the CFLAGS/CXXFLAGS/LDFLAGS env vars for the configure step
       # drops them; -DCMAKE_BUILD_TYPE=Release below still applies -O3.
-      - CFLAGS= CXXFLAGS= CPPFLAGS= LDFLAGS= cmake -GNinja -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=Data/CMake/toolchain_mingw.cmake -DCMAKE_INSTALL_PREFIX=/app -DCMAKE_INSTALL_LIBDIR=lib/wine/aarch64-windows -DENABLE_LTO=False -DMINGW_TRIPLE=arm64ec-w64-mingw32 -DBUILD_TESTING=False -DENABLE_JEMALLOC_GLIBC_ALLOC=False
+      # TUNE_CPU=none / TUNE_ARCH=generic keep the emulator portable ARMv8.0:
+      # FEX's default TUNE_CPU=native tunes for the build machine (the ARM CI
+      # runner has SVE) and would emit SVE instructions the game host's
+      # Cortex-A72 cannot execute (EXCEPTION_ILLEGAL_INSTRUCTION).
+      # RANGES_NATIVE=OFF stops range-v3 from smuggling -march=native back in.
+      - CFLAGS= CXXFLAGS= CPPFLAGS= LDFLAGS= cmake -GNinja -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=Data/CMake/toolchain_mingw.cmake -DCMAKE_INSTALL_PREFIX=/app -DCMAKE_INSTALL_LIBDIR=lib/wine/aarch64-windows -DENABLE_LTO=False -DTUNE_ARCH=generic -DTUNE_CPU=none -DRANGES_NATIVE=OFF -DMINGW_TRIPLE=arm64ec-w64-mingw32 -DBUILD_TESTING=False -DENABLE_JEMALLOC_GLIBC_ALLOC=False
       - ninja -C build
       - cmake --install build
       - cp /app/lib/wine/aarch64-windows/libarm64ecfex.dll /app/lib/wine/aarch64-windows/xtajit64.dll
