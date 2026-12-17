@@ -126,7 +126,14 @@ fi
 # -------------------------------------------------------------------- prefix
 # mshtml= : no Gecko download dialog; the game shows no web content.
 # winemenubuilder.exe= : no menu entries or file associations in the sandbox.
-export WINEARCH=win64
+# x86_64 needs an explicit 64-bit prefix.  aarch64 wine is 64-bit only (built
+# with --enable-archs=arm64ec,aarch64, no i386), and WINEARCH=win64 there would
+# make wineboot try to initialise a non-existent 32-bit syswow64
+# ("failed to load syswow64/ntdll.dll"); leaving it unset gives a pure 64-bit
+# prefix.
+if [ "$(uname -m)" = x86_64 ]; then
+    export WINEARCH=win64
+fi
 export WINEDEBUG="${WINEDEBUG:--all}"
 export WINEDLLOVERRIDES="mshtml=;winemenubuilder.exe="
 if [ ! -f "$WINEPREFIX/system.reg" ]; then
@@ -161,7 +168,8 @@ esac
 DXVK_DLLS="d3d8 d3d9 d3d10core d3d11 dxgi"
 for d in $DXVK_DLLS; do
     sync_file "/app/mywhoosh/dxvk/$dxvk_arch/$d.dll" "$sys32/$d.dll"
-    [ -d "$wow64" ] && sync_file "/app/mywhoosh/dxvk/x32/$d.dll" "$wow64/$d.dll"
+    # x32 DXVK only exists on x64 (aarch64 builds no i386 side).
+    [ "$dxvk_arch" = x64 ] && [ -d "$wow64" ] && sync_file "/app/mywhoosh/dxvk/x32/$d.dll" "$wow64/$d.dll"
 done
 overrides="${DXVK_DLLS// /,}=n,b"
 # HD renders with Direct3D 12; as lutris/mywhoosh-hd.yml does, only it gets
