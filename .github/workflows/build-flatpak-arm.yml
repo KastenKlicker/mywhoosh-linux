@@ -39,15 +39,14 @@ jobs:
       # Wine + FEX are the slow part.  Cache the flatpak-builder state dir under
       # a STABLE key: flatpak-builder caches each module individually, so a
       # wine-mono or DXVK change rebuilds only that module, never Wine.  Bump
-      # v2 -> v3 to force a clean rebuild.  The restore-keys prefix keeps the
-      # previous manifest-hash-keyed cache usable across this change.
+      # v3 -> v4 to force a clean rebuild.  No restore-keys on purpose: its
+      # prefix fallback would otherwise reuse the previous key's cache and undo
+      # the clean rebuild (it would match v2/v1 and restore the stale Wine).
       - name: Restore the ARM build cache
         uses: actions/cache/restore@v6
         with:
           path: .flatpak-builder
-          key: flatpak-builder-arm-freedesktop-26.08-v2
-          restore-keys: |
-            flatpak-builder-arm-
+          key: flatpak-builder-arm-freedesktop-26.08-v3
 
       # The container has no machine-id, so rofiles-fuse cannot spawn.  --install
       # deploys the base app so the edition build below can resolve `base:`.
@@ -62,7 +61,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: .flatpak-builder
-          key: flatpak-builder-arm-freedesktop-26.08-v2
+          key: flatpak-builder-arm-freedesktop-26.08-v3
 
       # The edition (standard only, not HD) is fast once Wine is installed; it
       # builds on top of the base app just installed.
