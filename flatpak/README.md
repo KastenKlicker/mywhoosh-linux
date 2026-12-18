@@ -6,6 +6,8 @@ from BlueZ, exactly as the container and Lutris installs do.
 | File | What it is |
 |---|---|
 | `de.kastenklicker.MyWhoosh.BaseApp.yml` | The base app: wine-staging 11.20, wine-mono and DXVK — built once, shared by both editions |
+| `de.kastenklicker.MyWhoosh.BaseApp.arm.yml` | Experimental ARM64 base app (`arm` branch): Wine 12.0-rc2 ARM64EC + FEX + DXVK ARM64X — see the ARM64 status section |
+| `dxvk-armv8-a.patch` | Patches DXVK's ARM64X cross file to `-march=armv8-a -moutline-atomics` (see the ARM64 status section) |
 | `de.kastenklicker.MyWhoosh.yml` | The standard edition (builds on the base app): the Bluetooth stack and `run.sh` |
 | `de.kastenklicker.MyWhoosh.HD.yml` | MyWhoosh HD (builds on the base app): a different store id, plus vkd3d-proton for its Direct3D 12 rendering |
 | `run.sh` | The entry point (adaptation of `container/entrypoint.sh`): creates the prefix, installs the game from the Microsoft Store on first launch, runs `mywhoosh-ble.sh start`, the game, `stop` |
@@ -57,6 +59,41 @@ data directory, never on the host filesystem.
 **Known limitation:** ANT+ USB sticks do not work in the Flatpak. The bridge
 opens `/dev/serial/by-id/…`, and Flatpak has no fine-grained device-node grant;
 Bluetooth and network devices are unaffected.
+
+## ARM64 status (`arm` branch)
+
+There is an experimental ARM64 base app
+(`de.kastenklicker.MyWhoosh.BaseApp.arm.yml`) that runs MyWhoosh's x86-64 build
+on aarch64 through Wine's ARM64EC support: FEX is the emulator, DXVK is built as
+ARM64X, and the Bluetooth/WinRT shims run unchanged. The emulation pipeline
+works end to end — the game's x86-64 code actually executes — but it stops at
+the GPU.
+
+**Works:** Wine 12.0-rc2 (`arm64ec,aarch64`) + FEX (`libarm64ecfex.dll` and
+`libarm64ecfex.so`) + DXVK (ARM64X). The game binary starts, and DXVK brings up
+its Vulkan instance and enumerates adapters.
+
+**Three fixes this branch needed** to get the emulator really executing:
+
+- the native FEX unixlib (`libarm64ecfex.so`) — Wine 12 loads the emulator as
+  PE **and** unix `.so`, but the build only shipped the `.dll`;
+- portable FEX flags (`-DTUNE_ARCH=generic -DTUNE_CPU=none
+  -DRANGES_NATIVE=OFF`) — the default `TUNE_CPU=native` emitted **SVE**
+  instructions, illegal on the Cortex-A72;
+- DXVK `-march=armv8-a -moutline-atomics` (via `dxvk-armv8-a.patch`) — the
+  default `-march=armv8.2-a` emitted **LSE** atomics, also illegal there.
+
+**Hard blocker:** DXVK needs the Vulkan **`depthClamp`** feature for D3D11 (UE5
+needs feature level 11.0). `depthClamp` is an optional `VkPhysicalDeviceFeatures`
+flag — *not* part of Vulkan 1.3, so a 1.3-conformant GPU can still lack it. The
+VideoCore VI (V3D 4.2, Pi 4/CM4) does not expose it, so DXVK reports "No
+adapters found" and the game cannot render. llvmpipe (software) is skipped by
+DXVK and would be unusable anyway. VideoCore VII (V3D 7.x, Pi 5) *does* have
+hardware `depthClamp` and passes this check — but DXVK 3.x may then want other
+features VideoCore VII also lacks (reportedly `multiDrawIndirect`), so a Pi 5 is
+promising but unverified. In short the stack needs a GPU with Vulkan 1.3 +
+`depthClamp` (plus whatever else DXVK 3.x requires) — e.g. a Pi 5, a CM4/CM5
+with a PCIe GPU, or Apple Silicon.
 
 ## Notes for maintainers
 
