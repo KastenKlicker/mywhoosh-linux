@@ -131,7 +131,10 @@ export WINEDEBUG="${WINEDEBUG:--all}"
 export WINEDLLOVERRIDES="mshtml=;winemenubuilder.exe="
 if [ ! -f "$WINEPREFIX/system.reg" ]; then
     say "creating the Wine prefix ($(wine --version))"
-    run wineboot --init || die "wineboot failed"
+    run wineboot --init || {
+        rm -f "$WINEPREFIX/system.reg"
+        die "wineboot failed"
+    }
     run wineserver -w
 fi
 
