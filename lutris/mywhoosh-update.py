@@ -52,7 +52,8 @@ the new package's chunk index, it finds that too: <package file name>.idx,
 from this repository's store-index release, which a scheduled workflow fills
 (.github/store-index.py) -- or from the directory or URL prefix that
 --delta-index or MYWHOOSH_DELTA_INDEX names, empty for none.
-An index that cannot be had, or is for another package, is skipped.
+Measured on 6.3.2 -> 6.4.1: 757 of 1356 MB fetched without the index, 140 MB
+and a 1.2 MB index with it.  An index that cannot be had, or is for another package, is skipped.
 
 Swapping, not overwriting
 -------------------------
@@ -98,8 +99,7 @@ EXE_TO = "MyWhoosh/Binaries/Win64/MyWhoosh-Win64-Shipping.exe"
 DOWNLOADER = pathlib.Path(__file__).resolve().parent / "ms_store_download.py"
 
 # Where .github/workflows/store-index.yml publishes chunk indexes.
-DELTA_INDEX = "https://github.com/KastenKlicker/mywhoosh-linux/releases/download/store-index"
-
+DELTA_INDEX = "https://github.com/Dj0ulo/mywhoosh-linux/releases/download/store-index"
 CHECK_TIMEOUT = 5      # the catalog; it answers in a fraction of that
 NET_TIMEOUT = 30       # anything else, per socket operation
 
